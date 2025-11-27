@@ -26,26 +26,30 @@ Usage Examples:
     deserialized = deserialize_versioned(serialized)
 """
 
-import base64
-import gzip
 import hashlib
-import io
 import json
 import logging
-import os
 import pickle
-import zlib
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any, Optional, Union
 
 import msgpack
-import numpy as np
 from cryptography.fernet import Fernet
-from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+from neuroca.core.utils.secure_pickle import restricted_pickle_loads as _restricted_pickle_loads
+from neuroca.core.utils.json_serialization import (
+    NCAJSONEncoder,
+    _json_object_hook,
+    CUSTOM_SERIALIZERS,
+    CUSTOM_DESERIALIZERS,
+)
+from neuroca.core.utils.crypto_compress import (
+    _get_encryption_key,
+    _encrypt_data,
+    _compress_data,
+    _decompress_data,
+)
 
 # Configure module logger
 logger = logging.getLogger(__name__)
@@ -91,51 +95,10 @@ class SecurityError(DeserializationError):
     pass
 
 
-def _get_encryption_key(password: str, salt: Optional[bytes] = None) -> tuple[bytes, bytes]:
-    """
-    Generate an encryption key from a password using PBKDF2.
-    
-    Args:
-        password: The password to derive the key from
-        salt: Optional salt bytes, generated if not provided
-        
-    Returns:
-        Tuple of (key, salt)
-    """
-    if salt is None:
-        salt = os.urandom(16)
-    
-    kdf = PBKDF2HMAC(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=salt,
-        iterations=100000,
-        backend=default_backend()
-    )
-    key = base64.urlsafe_b64encode(kdf.derive(password.encode()))
-    return key, salt
+# moved to neuroca.core.utils.crypto_compress._get_encryption_key
 
 
-def _encrypt_data(data: bytes, password: str) -> dict[str, bytes]:
-    """
-    Encrypt data using Fernet symmetric encryption.
-    
-    Args:
-        data: Bytes to encrypt
-        password: Password for encryption
-        
-    Returns:
-        Dictionary containing encrypted data and metadata
-    """
-    key, salt = _get_encryption_key(password)
-    fernet = Fernet(key)
-    encrypted_data = fernet.encrypt(data)
-    
-    return {
-        "data": encrypted_data,
-        "salt": salt,
-        "method": b"fernet"
-    }
+# moved to neuroca.core.utils.crypto_compress._encrypt_data
 
 
 def _decrypt_data(encrypted_package: dict[str, bytes], password: str) -> bytes:
@@ -161,175 +124,17 @@ def _decrypt_data(encrypted_package: dict[str, bytes], password: str) -> bytes:
         raise SecurityError(f"Decryption failed: {str(e)}")
 
 
-def _compress_data(data: bytes, method: CompressionMethod = CompressionMethod.GZIP) -> bytes:
-    """
-    Compress data using the specified method.
-    
-    Args:
-        data: Bytes to compress
-        method: Compression method to use
-        
-    Returns:
-        Compressed bytes
-    """
-    if method == CompressionMethod.NONE:
-        return data
-    elif method == CompressionMethod.GZIP:
-        return gzip.compress(data)
-    elif method == CompressionMethod.ZLIB:
-        return zlib.compress(data)
-    else:
-        raise ValueError(f"Unsupported compression method: {method}")
+# moved to neuroca.core.utils.crypto_compress._compress_data
 
 
-def _decompress_data(data: bytes, method: CompressionMethod = CompressionMethod.GZIP) -> bytes:
-    """
-    Decompress data using the specified method.
-    
-    Args:
-        data: Compressed bytes
-        method: Compression method used
-        
-    Returns:
-        Decompressed bytes
-    """
-    if method == CompressionMethod.NONE:
-        return data
-    elif method == CompressionMethod.GZIP:
-        return gzip.decompress(data)
-    elif method == CompressionMethod.ZLIB:
-        return zlib.decompress(data)
-    else:
-        raise ValueError(f"Unsupported decompression method: {method}")
+# moved to neuroca.core.utils.crypto_compress._decompress_data
 
 
-def _serialize_numpy(obj: np.ndarray) -> dict[str, Any]:
-    """
-    Serialize a NumPy array to a dictionary.
-    
-    Args:
-        obj: NumPy array to serialize
-        
-    Returns:
-        Dictionary representation of the array
-    """
-    buffer = io.BytesIO()
-    np.save(buffer, obj, allow_pickle=False)
-    buffer.seek(0)
-    
-    return {
-        "__numpy__": True,
-        "data": base64.b64encode(buffer.read()).decode('ascii'),
-        "dtype": str(obj.dtype),
-        "shape": obj.shape
-    }
+# JSON serialization utilities moved to neuroca.core.utils.json_serialization
 
 
-def _deserialize_numpy(data: dict[str, Any]) -> np.ndarray:
-    """
-    Deserialize a NumPy array from a dictionary.
-    
-    Args:
-        data: Dictionary representation of a NumPy array
-        
-    Returns:
-        Reconstructed NumPy array
-    """
-    buffer = io.BytesIO(base64.b64decode(data["data"]))
-    return np.load(buffer, allow_pickle=False)
-
-
-def _serialize_datetime(obj: datetime) -> dict[str, Any]:
-    """
-    Serialize a datetime object to a dictionary.
-    
-    Args:
-        obj: Datetime object to serialize
-        
-    Returns:
-        Dictionary representation of the datetime
-    """
-    return {
-        "__datetime__": True,
-        "data": obj.isoformat()
-    }
-
-
-def _deserialize_datetime(data: dict[str, Any]) -> datetime:
-    """
-    Deserialize a datetime object from a dictionary.
-    
-    Args:
-        data: Dictionary representation of a datetime
-        
-    Returns:
-        Reconstructed datetime object
-    """
-    return datetime.fromisoformat(data["data"])
-
-
-class NCAJSONEncoder(json.JSONEncoder):
-    """Custom JSON encoder for NCA-specific types."""
-    
-    def default(self, obj: Any) -> Any:
-        """
-        Encode special types to JSON-compatible formats.
-        
-        Args:
-            obj: Object to encode
-            
-        Returns:
-            JSON-compatible representation
-        """
-        if isinstance(obj, np.ndarray):
-            return _serialize_numpy(obj)
-        elif isinstance(obj, datetime):
-            return _serialize_datetime(obj)
-        elif isinstance(obj, Enum):
-            return {"__enum__": True, "name": obj.__class__.__name__, "value": obj.value}
-        elif isinstance(obj, set):
-            return {"__set__": True, "items": list(obj)}
-        elif isinstance(obj, bytes):
-            return {"__bytes__": True, "data": base64.b64encode(obj).decode('ascii')}
-        elif isinstance(obj, Path):
-            return {"__path__": True, "data": str(obj)}
-        elif hasattr(obj, "__serialize__") and callable(obj.__serialize__):
-            return obj.__serialize__()
-        
-        return super().default(obj)
-
-
-def _json_object_hook(data: dict[str, Any]) -> Any:
-    """
-    Custom object hook for JSON deserialization.
-    
-    Args:
-        data: Dictionary to process
-        
-    Returns:
-        Reconstructed object or original dictionary
-    """
-    if "__numpy__" in data:
-        return _deserialize_numpy(data)
-    elif "__datetime__" in data:
-        return _deserialize_datetime(data)
-    elif "__enum__" in data:
-        # This is a simplified approach; in production, you'd need a registry
-        # of enum classes or a more sophisticated mechanism
-        for enum_class in Enum.__subclasses__():
-            if enum_class.__name__ == data["name"]:
-                return enum_class(data["value"])
-        logger.warning(f"Could not find enum class {data['name']}")
-        return data
-    elif "__set__" in data:
-        return set(data["items"])
-    elif "__bytes__" in data:
-        return base64.b64decode(data["data"])
-    elif "__path__" in data:
-        return Path(data["data"])
-    
-    return data
-
+# Restricted pickle utilities are provided by neuroca.core.utils.secure_pickle
+# imported above as _restricted_pickle_loads
 
 def serialize(
     obj: Any,
@@ -478,7 +283,9 @@ def deserialize(
         elif format == SerializationFormat.PICKLE:
             if safe_mode:
                 raise SecurityError("Pickle deserialization not allowed in safe mode")
-            result = pickle.loads(serialized, **kwargs)
+            # Ensure restricted unpickler raises project-specific SecurityError
+            err_cls = kwargs.pop("error_cls", SecurityError)
+            result = _restricted_pickle_loads(serialized, error_cls=err_cls, **kwargs)
         elif format == SerializationFormat.MSGPACK:
             result = msgpack.unpackb(serialized, raw=False, **kwargs)
         elif format == SerializationFormat.CUSTOM:
@@ -684,14 +491,4 @@ def convert_format(
     )
 
 
-# Register custom serializers for common types
-CUSTOM_SERIALIZERS = {
-    np.ndarray: _serialize_numpy,
-    datetime: _serialize_datetime,
-}
-
-# Register custom deserializers for common types
-CUSTOM_DESERIALIZERS = {
-    "__numpy__": _deserialize_numpy,
-    "__datetime__": _deserialize_datetime,
-}
+# Custom JSON serializers/deserializers imported from neuroca.core.utils.json_serialization

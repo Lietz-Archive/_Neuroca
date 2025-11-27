@@ -30,10 +30,11 @@ from .errors import (
     MigrationVersionError,
 )
 from .migration import Migration
+from .discovery import discover_migrations
 
 logger = logging.getLogger(__name__)
 
-MIGRATION_VERSION_PATTERN = r"^V(\d{14})__.*\.py$"
+# MIGRATION_VERSION_PATTERN moved to discovery module
 _SCHEMA_TABLE_NAME = "schema_migrations"
 
 TransactionStatement = Tuple[str, Optional[Sequence[Any]]]
@@ -132,33 +133,12 @@ class MigrationManager:
         Raises:
             MigrationError: When filesystem access or parsing fails.
         Side Effects:
-            Populates ``self.migrations`` and may import migration modules.
+            Populates ``self.migrations`` using the discovery utility.
         Timeout/Retries:
             Uses default filesystem behaviour with no extra timeouts.
         """
-
-        self.migrations.clear()
         try:
-            pattern = re.compile(MIGRATION_VERSION_PATTERN)
-            if not self.migrations_dir.exists():
-                logger.warning("Migrations directory %s does not exist", self.migrations_dir)
-                return
-
-            for file_path in self.migrations_dir.glob("V*__*.py"):
-                match = pattern.match(file_path.name)
-                if not match:
-                    continue
-                version = int(match[1])
-                name = file_path.stem.split("__", 1)[1]
-
-                if version in self.migrations:
-                    logger.warning("Duplicate migration version %s found at %s", version, file_path)
-                    continue
-
-                self.migrations[version] = Migration(version, name, file_path)
-                logger.debug("Discovered migration V%s__%s", version, name)
-
-            logger.info("Discovered %d migration(s)", len(self.migrations))
+            self.migrations = discover_migrations(self.migrations_dir)
         except Exception as exc:  # noqa: BLE001
             logger.error("Failed to discover migrations: %s", exc)
             raise MigrationError(f"Failed to discover migrations: {exc}") from exc
@@ -322,11 +302,19 @@ class MigrationManager:
             Determined by the connection; no internal retries occur.
         """
 
-        delete_sql = f"DELETE FROM { _SCHEMA_TABLE_NAME } WHERE version = {self._param_token}"
-        insert_sql = (
-            f"INSERT INTO { _SCHEMA_TABLE_NAME } (version, name, execution_time, checksum) "
-            f"VALUES ({self._param_token}, {self._param_token}, {self._param_token}, {self._param_token})"
-        )
+        # Use static SQL strings to avoid dynamic construction (Bandit B608)
+        if self._param_token == "%s":
+            delete_sql = "DELETE FROM schema_migrations WHERE version = %s"
+            insert_sql = (
+                "INSERT INTO schema_migrations (version, name, execution_time, checksum) "
+                "VALUES (%s, %s, %s, %s)"
+            )
+        else:
+            delete_sql = "DELETE FROM schema_migrations WHERE version = ?"
+            insert_sql = (
+                "INSERT INTO schema_migrations (version, name, execution_time, checksum) "
+                "VALUES (?, ?, ?, ?)"
+            )
         statements: List[TransactionStatement] = [
             (delete_sql, (migration.version,)),
             (insert_sql, (migration.version, migration.name, execution_time, checksum)),
@@ -348,7 +336,11 @@ class MigrationManager:
             Controlled by the database driver.
         """
 
-        delete_sql = f"DELETE FROM { _SCHEMA_TABLE_NAME } WHERE version = {self._param_token}"
+        # Use static SQL strings to avoid dynamic construction (Bandit B608)
+        if self._param_token == "%s":
+            delete_sql = "DELETE FROM schema_migrations WHERE version = %s"
+        else:
+            delete_sql = "DELETE FROM schema_migrations WHERE version = ?"
         self._execute_transaction(conn, [(delete_sql, (version,))])
 
     def _fetch(self, conn: Any, query: str, params: Optional[Sequence[Any]] = None) -> List[Dict[str, Any]]:

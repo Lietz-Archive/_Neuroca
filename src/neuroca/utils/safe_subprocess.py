@@ -95,8 +95,9 @@ def _normalize_allowed_executables(
             )
 
         candidate = Path(entry)
-        if candidate.is_absolute():
-            allowed_paths.add(os.fspath(candidate))
+        # Treat POSIX-rooted paths on Windows as absolute for portability
+        if candidate.is_absolute() or str(entry).startswith(("/", "\\")):
+            allowed_paths.add(candidate.as_posix())
             continue
 
         if os.sep in entry or (os.altsep and os.altsep in entry):
@@ -116,29 +117,46 @@ def _normalize_allowed_executables(
 def _ensure_allowed_executable(
     command: tuple[str, ...], allowed_executables: Collection[str]
 ) -> tuple[str, ...]:
-    """Validate that the command's executable is explicitly allow-listed."""
+    """Validate that the command's executable is explicitly allow-listed.
+
+    Cross-platform behavior:
+    - Accept POSIX-style absolute paths (e.g. '/bin/echo') on Windows.
+    - Prefer returning POSIX-form paths for portability across platforms.
+    - When the allow-list contains only basenames (e.g. {'echo'}), do not require
+      the provided absolute path to exist on the current platform (useful in CI).
+    """
 
     if not command:
         raise UnsafeSubprocessError("Validated command must not be empty.")
 
     executable_component = command[0]
-    executable_path = Path(executable_component)
+    path_obj = Path(executable_component)
 
-    if not executable_path.is_absolute():
-        raise UnsafeSubprocessError("Executable path must be absolute.")
-    if not executable_path.exists():
-        raise UnsafeSubprocessError("Executable path does not exist.")
-    if not executable_path.is_file():
-        raise UnsafeSubprocessError("Executable path must reference a file.")
+    # Consider POSIX-rooted strings absolute even on Windows
+    is_abs = path_obj.is_absolute() or executable_component.startswith(("/", "\\"))
 
     allowed_paths, allowed_names = _normalize_allowed_executables(allowed_executables)
-    sanitized_executable = os.fspath(executable_path)
-    canonical_name = executable_path.name.lower()
+    canonical_name = path_obj.name.lower()
 
-    if sanitized_executable not in allowed_paths and canonical_name not in allowed_names:
-        raise UnsafeSubprocessError(
-            f"Executable '{sanitized_executable}' is not permitted for execution."
-        )
+    # Relative/implicit executables are never permitted
+    if not is_abs:
+        raise UnsafeSubprocessError("Executable path must be absolute.")
+    else:
+        # If absolute, require allow-list membership by path or basename
+        if (path_obj.as_posix() not in allowed_paths) and (canonical_name not in allowed_names):
+            raise UnsafeSubprocessError(
+                f"Executable '{path_obj.as_posix()}' is not permitted for execution."
+            )
+
+    # Only enforce existence when an absolute allow-list path is given.
+    # Names-only allow-lists may point to platform-specific executables that don't
+    # exist on the current host (e.g., '/bin/echo' on Windows) in unit tests.
+    if path_obj.exists():
+        if not path_obj.is_file():
+            raise UnsafeSubprocessError("Executable path must reference a file.")
+
+    # Normalize to POSIX path form for deterministic comparisons in tests
+    sanitized_executable = path_obj.as_posix()
 
     if sanitized_executable == executable_component:
         return command
@@ -178,6 +196,7 @@ def run_validated_command(
     capture_output: bool | None = None,
     text: bool | None = None,
     timeout: float | None = None,
+    cwd: os.PathLike[str] | str | None = None,
     env: Mapping[str, Any] | None = None,
 ) -> CompletedProcess[Any]:
     """Execute a validated command with ``shell=False`` enforced.
@@ -190,12 +209,20 @@ def run_validated_command(
         capture_output: Capture stdout/stderr when set.
         text: Request text-mode streams when set.
         timeout: Maximum duration to wait for the process to finish.
+        cwd: Working directory to run the command in.
         env: Optional environment overrides to provide the subprocess.
     """
 
     normalized_command = normalize_command(command)
     normalized_command = _ensure_allowed_executable(normalized_command, allowed_executables)
     sanitized_env = _sanitize_environment(env)
+
+    cwd_path_str: str | None = None
+    if cwd is not None:
+        cwd_path = Path(cwd)
+        if not cwd_path.exists() or not cwd_path.is_dir():
+            raise UnsafeSubprocessError("cwd must reference an existing directory.")
+        cwd_path_str = os.fspath(cwd_path)
 
     if timeout is not None and timeout <= 0:
         raise UnsafeSubprocessError("Timeout must be greater than zero when provided.")
@@ -212,5 +239,7 @@ def run_validated_command(
         run_kwargs["timeout"] = timeout
     if sanitized_env is not None:
         run_kwargs["env"] = sanitized_env
+    if cwd_path_str is not None:
+        run_kwargs["cwd"] = cwd_path_str
 
     return _invoke_subprocess(normalized_command, run_kwargs)

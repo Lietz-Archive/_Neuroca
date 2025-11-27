@@ -97,7 +97,7 @@ class PromptTemplate:
     
     def _generate_version_hash(self) -> str:
         """Generate a version hash based on the template content."""
-        content_hash = hashlib.md5(self.template.encode()).hexdigest()[:8]
+        content_hash = hashlib.blake2b(self.template.encode(), digest_size=4).hexdigest()
         timestamp = datetime.now().strftime("%Y%m%d")
         return f"{timestamp}-{content_hash}"
     

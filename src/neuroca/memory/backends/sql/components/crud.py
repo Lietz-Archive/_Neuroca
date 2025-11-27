@@ -67,19 +67,20 @@ class SQLCRUD:
             associations = memory_dict.get("associations")
             
             # Prepare for insertion
-            query = f"""
-                INSERT INTO {self.schema.qualified_table_name}
-                (id, content, summary, embedding, metadata, created_at, source, associations)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                ON CONFLICT (id) DO UPDATE
-                SET content = $2,
-                    summary = $3,
-                    embedding = $4,
-                    metadata = $5,
-                    source = $7,
-                    associations = $8
-                RETURNING id
-            """
+            table = self.schema.qualified_table_name
+            query = (
+                "INSERT INTO " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+                "(id, content, summary, embedding, metadata, created_at, source, associations) "
+                "VALUES ($1, $2, $3, $4, $5, $6, $7, $8) "
+                "ON CONFLICT (id) DO UPDATE "
+                "SET content = $2, "
+                "    summary = $3, "
+                "    embedding = $4, "
+                "    metadata = $5, "
+                "    source = $7, "
+                "    associations = $8 "
+                "RETURNING id"
+            )
             
             # Get created_at timestamp
             created_at = datetime.now()
@@ -134,12 +135,13 @@ class SQLCRUD:
         """
         try:
             # Retrieve the memory
-            query = f"""
-                SELECT *,
-                    metadata->>'status' as status
-                FROM {self.schema.qualified_table_name}
-                WHERE id = $1
-            """
+            table = self.schema.qualified_table_name
+            query = (
+                "SELECT *, "  # nosec B608
+                "    metadata->>'status' as status "
+                "FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+                "WHERE id = $1"
+            )
             
             result = await self.connection.execute_query(query, [memory_id], fetch_all=False)
             
@@ -148,12 +150,13 @@ class SQLCRUD:
                 return None
             
             # Update access stats
-            update_query = f"""
-                UPDATE {self.schema.qualified_table_name}
-                SET last_accessed = NOW(),
-                    access_count = access_count + 1
-                WHERE id = $1
-            """
+            table = self.schema.qualified_table_name
+            update_query = (
+                "UPDATE " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+                "SET last_accessed = NOW(), "
+                "    access_count = access_count + 1 "
+                "WHERE id = $1"
+            )
             await self.connection.execute_query(update_query, [memory_id], fetch_all=False)
             
             # Convert DB row to MemoryItem
@@ -197,18 +200,19 @@ class SQLCRUD:
             associations = memory_dict.get("associations")
             
             # Prepare for update
-            query = f"""
-                UPDATE {self.schema.qualified_table_name}
-                SET content = $2,
-                    summary = $3,
-                    embedding = $4,
-                    metadata = $5,
-                    source = $6,
-                    associations = $7,
-                    last_accessed = NOW()
-                WHERE id = $1
-                RETURNING id
-            """
+            table = self.schema.qualified_table_name
+            query = (
+                "UPDATE " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+                "SET content = $2, "
+                "    summary = $3, "
+                "    embedding = $4, "
+                "    metadata = $5, "
+                "    source = $6, "
+                "    associations = $7, "
+                "    last_accessed = NOW() "
+                "WHERE id = $1 "
+                "RETURNING id"
+            )
             
             # Convert to JSON strings for storage
             content_json = json.dumps(content) if content else None
@@ -257,11 +261,12 @@ class SQLCRUD:
         """
         try:
             # Delete the memory
-            query = f"""
-                DELETE FROM {self.schema.qualified_table_name}
-                WHERE id = $1
-                RETURNING id
-            """
+            table = self.schema.qualified_table_name
+            query = (
+                "DELETE FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+                "WHERE id = $1 "
+                "RETURNING id"
+            )
             
             result = await self.connection.execute_query(query, [memory_id], fetch_all=False)
             
@@ -293,12 +298,13 @@ class SQLCRUD:
         """
         try:
             # Check if memory exists
-            query = f"""
-                SELECT EXISTS(
-                    SELECT 1 FROM {self.schema.qualified_table_name}
-                    WHERE id = $1
-                )
-            """
+            table = self.schema.qualified_table_name
+            query = (
+                "SELECT EXISTS("  # nosec B608
+                "    SELECT 1 FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+                "    WHERE id = $1"
+                ")"
+            )
             
             result = await self.connection.execute_query(query, [memory_id], fetch_all=False)
             

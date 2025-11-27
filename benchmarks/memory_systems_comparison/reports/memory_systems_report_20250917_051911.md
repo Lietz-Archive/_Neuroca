@@ -69,31 +69,41 @@ This report presents a comprehensive performance comparison of different memory 
 ### Use Case Scenarios
 
 #### High-Frequency, Short-Term Memory
+
 **Recommended**: Simple Dictionary Memory or NeuroCognitive Architecture (STM tier)
+
 - Fastest for immediate access
 - Good for working memory scenarios
 - Limited persistence
 
 #### Persistent, Searchable Memory
+
 **Recommended**: SQLite Memory with FTS5
+
 - Full-text search capabilities  
 - ACID transactions
 - Good balance of performance and features
 
 #### Semantic/Vector Search
+
 **Recommended**: Simple Vector Memory or NeuroCognitive Architecture
+
 - Semantic similarity search
 - Better for context-aware retrieval
 - Suitable for AI reasoning tasks
 
 #### Conversation Management
+
 **Recommended**: LangChain-Inspired Buffer Memory
+
 - Automatic context window management
 - Token-aware memory limits
 - Good for chat/conversation systems
 
 #### Complex AI Applications
+
 **Recommended**: NeuroCognitive Architecture Memory
+
 - Multi-tier memory hierarchy
 - Automatic consolidation
 - Balanced performance across operations
@@ -108,11 +118,13 @@ This report presents a comprehensive performance comparison of different memory 
 ## Methodology
 
 ### Test Data
+
 - Entry counts: 50, 100, 500 items per test
 - Content length: ~100 characters average
 - Metadata: Realistic tags, importance scores, session information
 
 ### Operations Tested
+
 - **Storage**: Single and batch operations
 - **Retrieval**: Direct ID-based access
 - **Search**: Content-based queries
@@ -121,6 +133,7 @@ This report presents a comprehensive performance comparison of different memory 
 - **Listing**: Bulk retrieval operations
 
 ### Metrics
+
 - **Execution Time**: Average, median, min, max, standard deviation
 - **Success Rate**: Percentage of successful operations
 - **Scalability**: Performance vs. data size

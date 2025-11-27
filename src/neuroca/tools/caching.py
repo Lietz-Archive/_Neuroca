@@ -465,7 +465,7 @@ class FileCache(CacheBackend):
             Path to the cache file
         """
         # Hash the key to create a safe filename
-        hashed_key = hashlib.md5(key.encode("utf-8")).hexdigest()
+        hashed_key = hashlib.blake2b(key.encode("utf-8"), digest_size=16).hexdigest()
         return self._cache_dir / f"{hashed_key}.cache"
 
     def get(self, key: str) -> Optional[Any]:
@@ -953,7 +953,7 @@ def create_key_from_args(*args: Any, **kwargs: Any) -> str:
     key_parts = (args, sorted_kwargs)
 
     # Hash the pickled representation for a stable key
-    key = hashlib.md5(pickle.dumps(key_parts)).hexdigest()
+    key = hashlib.blake2b(pickle.dumps(key_parts), digest_size=16).hexdigest()
 
     return key
 

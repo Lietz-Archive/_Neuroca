@@ -101,12 +101,32 @@ class StorageInitializationError(Exception):
 
 class ItemNotFoundError(Exception):
     """Exception raised when an item is not found in storage."""
-    pass
+
+    def __init__(
+        self,
+        message: Optional[str] = None,
+        *,
+        item_id: Optional[str] = None,
+    ) -> None:
+        self.item_id = item_id
+        if message is None:
+            message = f"Item not found: {item_id}" if item_id else "Item not found"
+        super().__init__(message)
 
 
 class ItemExistsError(Exception):
     """Exception raised when attempting to create an item that already exists."""
-    pass
+
+    def __init__(
+        self,
+        message: Optional[str] = None,
+        *,
+        item_id: Optional[str] = None,
+    ) -> None:
+        self.item_id = item_id
+        if message is None:
+            message = f"Item already exists: {item_id}" if item_id else "Item already exists"
+        super().__init__(message)
 
 
 class ConfigurationError(Exception):

@@ -33,7 +33,7 @@ class PrometheusExporter(MetricExporter):
         name: str = "prometheus",
         endpoint: str = "/metrics",
         port: int = 9090,
-        host: str = "0.0.0.0",
+        host: str = "127.0.0.1",  # Default loopback; set host explicitly to bind externally
         **kwargs: Any,
     ) -> None:
         """Create the exporter and validate the Prometheus dependency."""

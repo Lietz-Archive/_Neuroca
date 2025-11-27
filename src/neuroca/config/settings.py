@@ -205,7 +205,7 @@ class LLMIntegrationSettings(BaseSettings):
 
 class APISettings(BaseSettings):
     """API server configuration."""
-    HOST: str = "0.0.0.0"
+    HOST: str = "127.0.0.1"  # Default loopback; override via env to bind externally
     PORT: int = 8000
     DEBUG: bool = False
     RELOAD: bool = False

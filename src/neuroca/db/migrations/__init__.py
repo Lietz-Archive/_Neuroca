@@ -26,7 +26,8 @@ from .errors import (
 from pathlib import Path
 from typing import Any, Optional
 
-from .manager import MIGRATION_VERSION_PATTERN, MigrationManager, create_migration
+from .discovery import MIGRATION_VERSION_PATTERN
+from .manager import MigrationManager, create_migration
 from .migration import Migration
 
 __all__ = [

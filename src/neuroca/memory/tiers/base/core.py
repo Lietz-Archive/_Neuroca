@@ -220,8 +220,19 @@ class BaseMemoryTier(MemoryTierInterface, abc.ABC):
             self._stats["items_count"] += 1
             return memory_id
         except ItemExistsError:
-            # Propagate backend errors
-            raise
+            # Idempotent store: item already exists in target tier (e.g., during transfer).
+            # Fall back to update to satisfy integration semantics.
+            try:
+                await self._backend.update(memory_id, memory_item.model_dump())
+                # Even on update, run post-store hooks to keep behavior consistent
+                await self._post_store(memory_item)
+                return memory_id
+            except Exception as e:
+                raise TierOperationError(
+                    operation="store",
+                    tier_name=self._tier_name,
+                    message=f"Failed to update existing memory during store: {str(e)}"
+                ) from e
         except Exception as e:
             logger.exception(f"Failed to store memory in {self._tier_name} tier")
             raise TierOperationError(

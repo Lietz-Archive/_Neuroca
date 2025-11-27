@@ -99,10 +99,9 @@ async def test_delete():
         assert retrieved is None
 
 
-@pytest.mark.skip("Search implementation varies across backends")
 @pytest.mark.asyncio
 async def test_search():
-    """Test searching for memory items."""
+    """Test searching for memory items with uniform result shape."""
     async with create_memory_backend() as memory_backend:
         memories = [
             MemoryItem(
@@ -128,12 +127,15 @@ async def test_search():
         for memory in memories:
             await memory_backend.store(memory)
 
-        try:
-            all_items = memory_backend.storage._items
-        except AttributeError:
-            pytest.skip("Backend does not expose an item collection for inspection")
-        else:
-            assert len(all_items) == 3
+        # Execute search and validate standardized schema
+        results = await memory_backend.search(query="a", limit=10)
+        assert hasattr(results, "results")
+        assert isinstance(results.results, list)
+        assert results.total_count >= len(results.results)
+
+        # All entries should be wrapped as MemorySearchResult with MemoryItem payloads
+        for r in results.results:
+            assert isinstance(r.memory, MemoryItem)
 
 
 @pytest.mark.asyncio
@@ -169,10 +171,9 @@ async def test_batch_operations():
             assert retrieved is not None
 
 
-@pytest.mark.skip("Count implementation varies across backends")
 @pytest.mark.asyncio
 async def test_count():
-    """Test counting memory items."""
+    """Test counting memory items via uniform backend API."""
     async with create_memory_backend() as memory_backend:
         memories = [
             MemoryItem(
@@ -195,18 +196,13 @@ async def test_count():
         for memory in memories:
             await memory_backend.store(memory)
 
-        try:
-            all_items = memory_backend.storage._items
-        except AttributeError:
-            pytest.skip("Backend does not expose an item collection for inspection")
-        else:
-            assert len(all_items) == 3
+        total = await memory_backend.count()
+        assert total == 3
 
 
-@pytest.mark.skip("Stats implementation varies across backends")
 @pytest.mark.asyncio
 async def test_get_stats():
-    """Test getting storage statistics."""
+    """Test getting storage statistics via uniform backend API."""
     async with create_memory_backend() as memory_backend:
         memories = [
             MemoryItem(
@@ -229,4 +225,6 @@ async def test_get_stats():
         for memory in memories:
             await memory_backend.store(memory)
 
-        assert memory_backend is not None
+        stats = await memory_backend.get_stats()
+        assert isinstance(stats, dict)
+        assert stats.get("items_count", 0) >= 3

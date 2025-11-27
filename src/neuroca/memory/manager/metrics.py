@@ -44,7 +44,7 @@ class MemoryMetricsPublisher:
         if self._exporter is None:
             name = str(self._config.get("name", "memory_manager"))
             endpoint = str(self._config.get("endpoint", "/metrics"))
-            host = str(self._config.get("host", "0.0.0.0"))
+            host = str(self._config.get("host", "127.0.0.1"))  # Default loopback; set config.host to bind externally
             port = self._coerce_int(self._config.get("port", 9464), default=9464)
             batch_size = self._coerce_int(self._config.get("batch_size", 100), default=100)
             flush_interval = self._coerce_int(self._config.get("flush_interval", 15), default=15)

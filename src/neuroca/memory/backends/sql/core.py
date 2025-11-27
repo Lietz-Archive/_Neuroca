@@ -6,7 +6,7 @@ component modules to implement the BaseStorageBackend interface for the memory s
 """
 
 import logging
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from neuroca.memory.backends.base import BaseStorageBackend
 from neuroca.memory.backends.sql.components.batch import SQLBatch
@@ -287,7 +287,8 @@ class SQLBackend(BaseStorageBackend):
         query: str,
         filter: Optional[MemorySearchOptions] = None,
         limit: int = 10,
-        offset: int = 0
+        offset: int = 0,
+        query_embedding: Optional[List[float]] = None,
     ) -> MemorySearchResults:
         """
         Search for memory items in the database.
@@ -317,12 +318,12 @@ class SQLBackend(BaseStorageBackend):
             logger.error(error_msg, exc_info=True)
             raise StorageOperationError(error_msg) from e
     
-    async def count(self, filter: Optional[MemorySearchOptions] = None) -> int:
+    async def count(self, filters: Optional[Dict[str, Any]] = None) -> int:
         """
-        Count memory items in the database matching the filter.
+        Count memory items in the database matching the filters.
         
         Args:
-            filter: Optional filter conditions
+            filters: Optional dict of filter conditions
             
         Returns:
             int: Count of matching memory items
@@ -331,8 +332,10 @@ class SQLBackend(BaseStorageBackend):
             StorageOperationError: If the count operation fails
         """
         try:
+            # Normalize dict filters to MemorySearchOptions for the Search component
+            search_filter = MemorySearchOptions(metadata_filters=filters) if filters else None
             # Delegate to Search component
-            return await self.search_component.count(filter=filter)
+            return await self.search_component.count(filter=search_filter)
         except Exception as e:
             error_msg = f"Failed to count memories in SQL: {str(e)}"
             logger.error(error_msg, exc_info=True)

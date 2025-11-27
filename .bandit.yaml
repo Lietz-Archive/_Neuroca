@@ -1,0 +1,9 @@
+# Bandit configuration for Neuroca (modern format)
+# Purpose:
+# - Exclude non-app paths (tests/benchmarks/scripts) from default scans
+# - Keep full test set enabled; use CLI -t B608 for focused scans when needed
+
+exclude_dirs:
+  - _Neuroca/tests
+  - _Neuroca/benchmarks
+  - _Neuroca/scripts

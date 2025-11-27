@@ -118,7 +118,7 @@ class InMemoryBackend(BaseStorageBackend):
         
         # Create other components
         self.crud = InMemoryCRUD(self.storage)
-        self.search = InMemorySearch(self.storage)
+        self.search_component = InMemorySearch(self.storage)
         self.batch = InMemoryBatch(self.storage, self.crud)
         # Rename to avoid conflict with BaseStorageBackend.stats
         self._in_memory_stats_component = InMemoryStats(self.storage)
@@ -176,7 +176,7 @@ class InMemoryBackend(BaseStorageBackend):
         offset: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """Query items in storage."""
-        return await self.search.filter_items(
+        return await self.search_component.filter_items(
             filters=filters,
             sort_by=sort_by,
             ascending=ascending,
@@ -187,7 +187,7 @@ class InMemoryBackend(BaseStorageBackend):
     async def _count_items(self, query: Optional[Dict[str, Any]] = None) -> int:
         """Count items in storage."""
         if query:
-            return await self.search.count_items(filters=query)
+            return await self.search_component.count_items(filters=query)
         else:
             return self.storage.count_items()
     
@@ -346,7 +346,7 @@ class InMemoryBackend(BaseStorageBackend):
             List of items matching the query criteria
         """
         try:
-            return await self.search.filter_items(
+            return await self.search_component.filter_items(
                 filters=filters,
                 sort_by=sort_by,
                 ascending=ascending,
@@ -371,7 +371,7 @@ class InMemoryBackend(BaseStorageBackend):
         """
         try:
             if filters:
-                return await self.search.count_items(filters=filters)
+                return await self.search_component.count_items(filters=filters)
             else:
                 return self.storage.count_items()
         except Exception as e:
@@ -474,44 +474,35 @@ class InMemoryBackend(BaseStorageBackend):
         query: str,
         filter: Optional[SearchFilter] = None,
         limit: int = 10,
-        offset: int = 0
+        offset: int = 0,
+        query_embedding: Optional[List[float]] = None,
     ) -> SearchResults:
         """
-        Search for memory items in the in-memory database.
-        
+        Uniform search delegating to BaseStorageBackend via UniformSearchMixin.
+
         Args:
             query: Search query string
             filter: Optional filter conditions
             limit: Maximum number of results to return
             offset: Number of results to skip (for pagination)
-            
-        Returns:
-            SearchResults: Search results containing memory items and metadata
+            query_embedding: Optional embedding vector for similarity search
+
+        Returns a standardized MemorySearchResults payload with:
+          - results: List[MemorySearchResult]
+          - total_count: int
+          - query: Optional[str]
+          - options: MemorySearchOptions
         """
-        filter_dict = filter.model_dump() if filter else None
-        
-        matching_items = await self.search.text_search(
+        options = filter if isinstance(filter, SearchFilter) else SearchFilter(
             query=query,
-            fields=["content.text", "tags", "summary"],
-            limit=None
-        )
-        
-        if filter_dict:
-            filtered_items = []
-            for item in matching_items:
-                if self.search._matches_filters(item, filter_dict):
-                    filtered_items.append(item)
-            matching_items = filtered_items
-        
-        total_count = len(matching_items)
-        matching_items = matching_items[offset:offset + limit]
-        
-        memory_items = [MemoryItem.model_validate(item) for item in matching_items]
-        
-        return SearchResults(
-            items=memory_items,
-            total_count=total_count,
-            offset=offset,
             limit=limit,
-            query=query
+            offset=offset,
+        )
+        # Delegate to the shared mixin implementation to ensure uniform behavior/shape
+        return await super().search(
+            query=query,
+            filter=options,
+            limit=limit,
+            offset=offset,
+            query_embedding=query_embedding,
         )

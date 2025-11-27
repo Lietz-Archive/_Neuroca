@@ -40,8 +40,39 @@ class SQLSchema:
     
     @property
     def qualified_table_name(self) -> str:
-        """Get the fully qualified table name."""
-        return f'"{self.schema}"."{self.table_name}"'
+        """Get the fully qualified table name (validated and quoted)."""
+        import re as _re
+        def _v(n: str) -> str:
+            if not n or not _re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', n):
+                raise ValueError("Invalid SQL identifier for schema or table")
+            return n
+        def _q(n: str) -> str:
+            return f'"{n}"'
+        return f'{_q(_v(self.schema))}.{_q(_v(self.table_name))}'
+
+    @property
+    def quoted_schema(self) -> str:
+        """Get validated and quoted schema name."""
+        import re as _re
+        def _v(n: str) -> str:
+            if not n or not _re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', n):
+                raise ValueError("Invalid SQL identifier for schema")
+            return n
+        def _q(n: str) -> str:
+            return f'"{n}"'
+        return _q(_v(self.schema))
+
+    @property
+    def quoted_table(self) -> str:
+        """Get validated and quoted table name."""
+        import re as _re
+        def _v(n: str) -> str:
+            if not n or not _re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', n):
+                raise ValueError("Invalid SQL identifier for table")
+            return n
+        def _q(n: str) -> str:
+            return f'"{n}"'
+        return _q(_v(self.table_name))
     
     async def create_schema(self) -> None:
         """
@@ -52,7 +83,7 @@ class SQLSchema:
         """
         try:
             # Create schema if it doesn't exist
-            create_schema_query = f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"'
+            create_schema_query = "CREATE SCHEMA IF NOT EXISTS " + self.quoted_schema
             await self.connection.execute_query(create_schema_query)
             logger.debug(f"Created schema {self.schema} (if it didn't exist)")
         except Exception as e:
@@ -69,21 +100,22 @@ class SQLSchema:
         """
         try:
             # Create memory items table if it doesn't exist
-            create_table_query = f"""
-                CREATE TABLE IF NOT EXISTS {self.qualified_table_name} (
-                    id TEXT PRIMARY KEY,
-                    content JSONB NOT NULL,
-                    summary TEXT,
-                    embedding JSONB,
-                    metadata JSONB,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    last_accessed TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    access_count INTEGER NOT NULL DEFAULT 0,
-                    decay_factor FLOAT DEFAULT 1.0,
-                    source TEXT,
-                    associations JSONB
-                )
-            """
+            columns_sql = (
+                "("
+                "id TEXT PRIMARY KEY, "
+                "content JSONB NOT NULL, "
+                "summary TEXT, "
+                "embedding JSONB, "
+                "metadata JSONB, "
+                "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), "
+                "last_accessed TIMESTAMPTZ NOT NULL DEFAULT NOW(), "
+                "access_count INTEGER NOT NULL DEFAULT 0, "
+                "decay_factor FLOAT DEFAULT 1.0, "
+                "source TEXT, "
+                "associations JSONB"
+                ")"
+            )
+            create_table_query = "CREATE TABLE IF NOT EXISTS " + self.qualified_table_name + " " + columns_sql
             await self.connection.execute_query(create_table_query)
             logger.debug(f"Created table {self.qualified_table_name} (if it didn't exist)")
         except Exception as e:
@@ -100,30 +132,24 @@ class SQLSchema:
         """
         try:
             # Create indexes for efficient querying
+            import re as _re
+            def _v(n: str) -> str:
+                if not n or not _re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', n):
+                    raise ValueError("Invalid SQL identifier for index/table base name")
+                return n
+            def _q(n: str) -> str:
+                return f'"{n}"'
+            base = _v(self.table_name)
+            idx_status = _q("idx_" + base + "_status")
+            idx_tags = _q("idx_" + base + "_tags")
+            idx_created_at = _q("idx_" + base + "_created_at")
+            idx_content_search = _q("idx_" + base + "_content_search")
+            tname = self.qualified_table_name
             index_queries = [
-                # Index on metadata status for faster filtering by status
-                f"""
-                    CREATE INDEX IF NOT EXISTS idx_{self.table_name}_status
-                    ON {self.qualified_table_name} ((metadata->>'status'))
-                """,
-                
-                # Index on tags for faster tag-based search
-                f"""
-                    CREATE INDEX IF NOT EXISTS idx_{self.table_name}_tags
-                    ON {self.qualified_table_name} USING GIN ((metadata->'tags'))
-                """,
-                
-                # Index on creation time for time-based queries
-                f"""
-                    CREATE INDEX IF NOT EXISTS idx_{self.table_name}_created_at
-                    ON {self.qualified_table_name} (created_at)
-                """,
-                
-                # Text search index for content-based search
-                f"""
-                    CREATE INDEX IF NOT EXISTS idx_{self.table_name}_content_search
-                    ON {self.qualified_table_name} USING GIN (to_tsvector('english', summary))
-                """
+                "CREATE INDEX IF NOT EXISTS " + idx_status + " ON " + tname + " ((metadata->>'status'))",
+                "CREATE INDEX IF NOT EXISTS " + idx_tags + " ON " + tname + " USING GIN ((metadata->'tags'))",
+                "CREATE INDEX IF NOT EXISTS " + idx_created_at + " ON " + tname + " (created_at)",
+                "CREATE INDEX IF NOT EXISTS " + idx_content_search + " ON " + tname + " USING GIN (to_tsvector('english', summary))"
             ]
             
             # Execute all index creation queries
@@ -173,10 +199,9 @@ class SQLSchema:
         """
         try:
             # Drop schema
-            drop_schema_query = f'DROP SCHEMA IF EXISTS "{self.schema}"'
+            drop_schema_query = "DROP SCHEMA IF EXISTS " + self.quoted_schema
             if cascade:
                 drop_schema_query += " CASCADE"
-                
             await self.connection.execute_query(drop_schema_query)
             logger.info(f"Dropped schema {self.schema}" + (" CASCADE" if cascade else ""))
         except Exception as e:
@@ -193,7 +218,7 @@ class SQLSchema:
         """
         try:
             # Drop table
-            drop_table_query = f'DROP TABLE IF EXISTS {self.qualified_table_name}'
+            drop_table_query = "DROP TABLE IF EXISTS " + self.qualified_table_name
             await self.connection.execute_query(drop_table_query)
             logger.info(f"Dropped table {self.qualified_table_name}")
         except Exception as e:

@@ -6,7 +6,7 @@ component modules to implement the BaseStorageBackend interface for the memory s
 """
 
 import logging
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from neuroca.memory.backends.base import BaseStorageBackend
 from neuroca.memory.backends.redis.components.batch import RedisBatch
@@ -19,7 +19,7 @@ from neuroca.memory.backends.redis.components.utils import RedisUtils
 from neuroca.memory.exceptions import StorageBackendError, StorageInitializationError, StorageOperationError
 from neuroca.memory.interfaces import StorageStats
 from neuroca.memory.models.memory_item import MemoryItem
-from neuroca.memory.models.search import MemorySearchOptions, MemorySearchResults
+from neuroca.memory.models.search import MemorySearchOptions, MemorySearchResult, MemorySearchResults
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,7 @@ class RedisBackend(BaseStorageBackend):
         # Create other components
         self.indexing = RedisIndexing(self.connection, self.utils)
         self.crud = RedisCRUD(self.connection, self.utils, self.indexing)
-        self.search = RedisSearch(self.connection, self.utils)
+        self.search_component = RedisSearch(self.connection, self.utils)
         self.batch = RedisBatch(self.connection, self.utils, self.crud, self.indexing)
         self.stats = RedisStats(self.connection, self.utils)
     
@@ -268,69 +268,84 @@ class RedisBackend(BaseStorageBackend):
         query: str,
         filter: Optional[MemorySearchOptions] = None,
         limit: int = 10,
-        offset: int = 0
+        offset: int = 0,
+        query_embedding: Optional[List[float]] = None,
     ) -> MemorySearchResults:
         """
-        Search for memory items in Redis matching the query and filter.
-        
         Args:
             query: Search query string
             filter: Optional filter conditions
             limit: Maximum number of results to return
             offset: Number of results to skip (for pagination)
-            
-        Returns:
-            SearchResults: Search results containing memory items and metadata
-            
-        Raises:
-            StorageOperationError: If the search operation fails
+            query_embedding: Optional embedding vector for similarity search
+
+        Uniform search result shape:
+          - results: List[MemorySearchResult]
+          - total_count: int
+          - query: Optional[str]
+          - options: MemorySearchOptions
+
+        Redis backend ignores query_embedding; lexical/vector behavior is delegated to RedisSearch.
         """
         try:
             # Delegate to Search component for filtering
-            search_result = await self.search.search_and_filter(
+            search_result = await self.search_component.search_and_filter(
                 query=query,
                 filter=filter,
                 limit=limit,
                 offset=offset
             )
-            
-            # Get memory items for the result IDs
+
+            # Extract ids and total count from search component
             memory_ids = search_result["ids"]
             total_count = search_result["total_count"]
-            
-            # Use batch read to retrieve the memory items
+
+            # Batch read memory payloads
             memory_data = await self.batch.batch_read(memory_ids)
-            
-            # Convert to MemoryItem objects
-            memory_items = []
-            for memory_id in memory_ids:
-                if memory_data.get(memory_id):
-                    memory_item = MemoryItem.model_validate(memory_data[memory_id])
-                    memory_items.append(memory_item)
-            
-            # Create SearchResults
-            results = MemorySearchResults(
+
+            # Wrap results as MemorySearchResult entries
+            search_results: List[MemorySearchResult] = []
+            for index, memory_id in enumerate(memory_ids, start=1):
+                data = memory_data.get(memory_id)
+                if not data:
+                    continue
+                memory_item = MemoryItem.model_validate(data)
+                search_results.append(
+                    MemorySearchResult(
+                        memory=memory_item,
+                        relevance=1.0,
+                        tier=getattr(self, "tier_name", "generic"),
+                        rank=index,
+                    )
+                )
+
+            # Normalize options
+            options = filter if isinstance(filter, MemorySearchOptions) else MemorySearchOptions(
                 query=query,
-                items=memory_items,
-                total_results=total_count,
-                page=offset // limit + 1 if limit > 0 else 1,
-                page_size=limit,
-                total_pages=(total_count + limit - 1) // limit if limit > 0 else 1
+                limit=limit,
+                offset=offset,
             )
-            
-            logger.debug(f"Search for '{query}' returned {len(memory_items)} results")
+
+            results = MemorySearchResults(
+                results=search_results,
+                total_count=total_count,
+                query=query,
+                options=options,
+            )
+
+            logger.debug(f"Search for '{query}' returned {len(search_results)} results")
             return results
         except Exception as e:
             error_msg = f"Failed to search memories: {str(e)}"
             logger.error(error_msg, exc_info=True)
             raise StorageOperationError(error_msg) from e
     
-    async def count(self, filter: Optional[MemorySearchOptions] = None) -> int:
+    async def count(self, filters: Optional[Dict[str, Any]] = None) -> int:
         """
-        Count memory items in Redis matching the filter.
+        Count memory items in Redis matching the filters.
         
         Args:
-            filter: Optional filter conditions
+            filters: Optional dict of filter conditions
             
         Returns:
             int: Count of matching memory items
@@ -339,8 +354,10 @@ class RedisBackend(BaseStorageBackend):
             StorageOperationError: If the count operation fails
         """
         try:
+            # Normalize to MemorySearchOptions for the Search component
+            search_filter = MemorySearchOptions(metadata_filters=filters) if filters else None
             # Delegate to Search component
-            return await self.search.count_items(filter=filter)
+            return await self.search_component.count_items(filter=search_filter)
         except Exception as e:
             error_msg = f"Failed to count memories: {str(e)}"
             logger.error(error_msg, exc_info=True)

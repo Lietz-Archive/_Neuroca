@@ -11,6 +11,9 @@ import hashlib
 import zipfile
 import os
 import subprocess
+import shutil
+import sys
+from neuroca.utils.safe_subprocess import run_validated_command, UnsafeSubprocessError
 import fnmatch
 import re
 import ast
@@ -234,25 +237,36 @@ class CodebaseSummarizationEngine:
         if (self.workspace_path / "pyproject.toml").exists():
             try:
                 logger.info("Running poetry show --tree with timeout...")
-                result = subprocess.run(
-                    ["poetry", "show", "--tree"], 
-                    capture_output=True, text=True, cwd=self.workspace_path,
-                    timeout=30  # Add 30-second timeout
-                )
-                dependencies["poetry"] = result.stdout
+                poetry_exe = shutil.which("poetry")
+                if poetry_exe:
+                    result = run_validated_command(
+                        [poetry_exe, "show", "--tree"],
+                        allowed_executables={"poetry", poetry_exe},
+                        capture_output=True, text=True, cwd=self.workspace_path,
+                        timeout=30
+                    )
+                    dependencies["poetry"] = result.stdout
+                else:
+                    raise FileNotFoundError("poetry not found on PATH")
                 logger.info("Poetry command completed successfully")
             except subprocess.TimeoutExpired:
                 logger.warning("Poetry show command timed out after 30 seconds")
                 dependencies["poetry"] = "Command timed out"
-            except subprocess.CalledProcessError as e:
-                logger.warning(f"Poetry not available (exit code {e.returncode}), trying pip")
+            except Exception as e:
+                logger.warning(f"Poetry not available ({e.__class__.__name__}: {e}), trying pip")
                 try:
-                    result = subprocess.run(
-                        ["pip", "list"], 
-                        capture_output=True, text=True,
-                        timeout=15  # Add timeout to pip as well
-                    )
-                    dependencies["pip"] = result.stdout
+                    pip_exe = shutil.which("pip")
+                    if pip_exe:
+                        result = run_validated_command(
+                            [pip_exe, "list"],
+                            allowed_executables={"pip", pip_exe},
+                            capture_output=True, text=True,
+                            timeout=15
+                        )
+                        dependencies["pip"] = result.stdout
+                    else:
+                        logger.warning("pip not found on PATH")
+                        dependencies["pip"] = "pip not found"
                 except subprocess.TimeoutExpired:
                     logger.warning("Pip list command timed out")
                     dependencies["pip"] = "Command timed out"
@@ -261,31 +275,41 @@ class CodebaseSummarizationEngine:
             except FileNotFoundError:
                 logger.warning("Poetry command not found, trying pip")
                 try:
-                    result = subprocess.run(
-                        ["pip", "list"], 
-                        capture_output=True, text=True,
-                        timeout=15
-                    )
-                    dependencies["pip"] = result.stdout
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError):
+                    pip_exe = shutil.which("pip")
+                    if pip_exe:
+                        result = run_validated_command(
+                            [pip_exe, "list"],
+                            allowed_executables={"pip", pip_exe},
+                            capture_output=True, text=True,
+                            timeout=15
+                        )
+                        dependencies["pip"] = result.stdout
+                    else:
+                        logger.warning("pip not found on PATH")
+                        dependencies["pip"] = "pip not found"
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError, UnsafeSubprocessError):
                     logger.warning("Could not capture Python dependencies")
         
         # Node.js dependencies
         if (self.workspace_path / "package.json").exists():
             try:
-                result = subprocess.run(
-                    ["npm", "ls", "--all"], 
-                    capture_output=True, text=True, cwd=self.workspace_path,
-                    timeout=30  # Add timeout
-                )
-                dependencies["npm"] = result.stdout
+                npm_exe = shutil.which("npm")
+                if npm_exe:
+                    result = run_validated_command(
+                        [npm_exe, "ls", "--all"],
+                        allowed_executables={"npm", npm_exe},
+                        capture_output=True, text=True, cwd=self.workspace_path,
+                        timeout=30
+                    )
+                    dependencies["npm"] = result.stdout
+                else:
+                    logger.warning("npm command not found")
+                    dependencies["npm"] = "npm not found"
             except subprocess.TimeoutExpired:
                 logger.warning("npm ls command timed out")
                 dependencies["npm"] = "Command timed out"
-            except subprocess.CalledProcessError:
+            except (subprocess.CalledProcessError, UnsafeSubprocessError):
                 logger.warning("Could not capture Node.js dependencies")
-            except FileNotFoundError:
-                logger.warning("npm command not found")
           # Save dependencies
         try:
             with open(dependency_file, 'w') as f:
@@ -309,14 +333,21 @@ class CodebaseSummarizationEngine:
         available_tools = {}
         for tool, cmd in tools.items():
             try:
-                result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-                available_tools[tool] = result.stdout.strip()
+                exe = shutil.which(cmd[0])
+                if not exe:
+                    raise FileNotFoundError(f"{tool} not found")
+                result = run_validated_command(
+                    [exe] + cmd[1:],
+                    allowed_executables={cmd[0], exe},
+                    capture_output=True, text=True, timeout=10
+                )
+                available_tools[tool] = (result.stdout or result.stderr).strip()
                 logger.debug(f"Tool {tool}: available")
             except subprocess.TimeoutExpired:
                 logger.warning(f"Tool {tool}: command timed out")
                 available_tools[tool] = "Command timed out"
-            except (subprocess.CalledProcessError, FileNotFoundError):
-                logger.debug(f"Tool {tool}: not available")
+            except (subprocess.CalledProcessError, FileNotFoundError, UnsafeSubprocessError) as e:
+                logger.debug(f"Tool {tool}: not available ({e.__class__.__name__})")
                 available_tools[tool] = "Not available"
             except Exception as e:
                 logger.warning(f"Tool {tool}: error checking - {e}")
@@ -536,15 +567,19 @@ class CodebaseSummarizationEngine:
     async def _get_file_author(self, file_path: Path) -> str:
         """Get primary author of file from git history"""
         try:
-            result = subprocess.run(
-                ["git", "log", "--format=%an", "--", str(file_path)],
+            git_exe = shutil.which("git")
+            if not git_exe:
+                raise FileNotFoundError("git not found")
+            result = run_validated_command(
+                [git_exe, "log", "--format=%an", "--", str(file_path)],
+                allowed_executables={"git", git_exe},
                 capture_output=True, text=True, cwd=self.workspace_path
             )
             authors = result.stdout.strip().split('\n')
             if authors and authors[0]:
                 # Return most recent author
                 return authors[0]
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError, UnsafeSubprocessError, FileNotFoundError):
             pass
         return "unknown"
     
@@ -678,13 +713,18 @@ class CodebaseSummarizationEngine:
         
         try:
             # Run pytest with coverage
-            subprocess.run([
-                "python", "-m", "pytest",
-                "--cov=src",
-                "--cov-report=json",
-                "--cov-report=html",
-                "tests/"
-            ], capture_output=True, text=True, cwd=self.workspace_path)
+            py_exe = sys.executable or shutil.which("python")
+            if not py_exe:
+                raise FileNotFoundError("python interpreter not found")
+            run_validated_command(
+                [py_exe, "-m", "pytest",
+                 "--cov=src",
+                 "--cov-report=json",
+                 "--cov-report=html",
+                 "tests/"],
+                allowed_executables={"python", py_exe},
+                capture_output=True, text=True, cwd=self.workspace_path, timeout=1800
+            )
             
             # Parse coverage data
             coverage_file = self.workspace_path / "coverage.json"

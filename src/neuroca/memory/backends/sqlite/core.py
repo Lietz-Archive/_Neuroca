@@ -111,7 +111,7 @@ class SQLiteBackend(BaseStorageBackend):
             search_offset = offset or 0
 
             results = await self.connection.execute_async(
-                self.search.search,
+                self.search_component.search,
                 "",
                 search_filter,
                 search_limit,
@@ -144,7 +144,7 @@ class SQLiteBackend(BaseStorageBackend):
             if filter_criteria:
                 search_filter = SearchFilter.model_validate(filter_criteria)
             return await self.connection.execute_async(
-                self.search.count,
+                self.search_component.count,
                 search_filter,
             )
         except Exception as e:
@@ -295,9 +295,12 @@ class SQLiteBackend(BaseStorageBackend):
             # Ensure directory exists if a file path is given
             db_dir = os.path.dirname(self.db_path)
             if db_dir:
-                 os.makedirs(db_dir, exist_ok=True)
-        elif db_path == ":memory:":
-             self.db_path = ":memory:"
+                os.makedirs(db_dir, exist_ok=True)
+        elif db_path == ":memory__":
+            # Use a per-tier shared in-memory database URI so that STM/MTM/LTM
+            # instances do not collide when tests configure ":memory:" for all tiers.
+            # This still enables cross-connection visibility within a tier.
+            self.db_path = f"file:neuroca_{tier_name}_shared?mode=memory&cache=shared"
         else:
             # Use default path in data directory if db_path is None
             data_dir = kwargs.get('data_dir', os.path.join(os.getcwd(), 'data', 'memory'))
@@ -329,7 +332,7 @@ class SQLiteBackend(BaseStorageBackend):
         # These will be properly initialized in the initialize method
         self.schema = None
         self.crud = None
-        self.search = None
+        self.search_component = None
         self.batch = None
         self.stats = None
     
@@ -350,7 +353,7 @@ class SQLiteBackend(BaseStorageBackend):
 
             # Create other components using the connection manager
             self.crud = SQLiteCRUD(self.connection)
-            self.search = SQLiteSearch(self.connection)
+            self.search_component = SQLiteSearch(self.connection)
             self.stats = SQLiteStats(self.connection, self.db_path)
 
             # Create batch component last as it depends on crud
@@ -540,16 +543,18 @@ class SQLiteBackend(BaseStorageBackend):
         query: str,
         filter: Optional[SearchFilter] = None,
         limit: int = 10,
-        offset: int = 0
+        offset: int = 0,
+        query_embedding: Optional[List[float]] = None,
     ) -> SearchResults:
         """
         Search for memory items in the SQLite database.
         
         Args:
             query: Search query string
-            filter: Optional filter conditions
+            filter: Optional filter conditions (MemorySearchOptions)
             limit: Maximum number of results to return
             offset: Number of results to skip (for pagination)
+            query_embedding: Optional embedding for vector search (ignored by SQLite)
             
         Returns:
             SearchResults: Search results containing memory items and metadata
@@ -560,7 +565,7 @@ class SQLiteBackend(BaseStorageBackend):
         try:
             # Delegate to the Search component
             results = await self.connection.execute_async(
-                self.search.search,
+                self.search_component.search,
                 query, filter, limit, offset
             )
             
@@ -570,12 +575,12 @@ class SQLiteBackend(BaseStorageBackend):
             logger.error(error_msg, exc_info=True)
             raise StorageOperationError(error_msg) from e
     
-    async def count(self, filter: Optional[SearchFilter] = None) -> int:
+    async def count(self, filters: Optional[Dict[str, Any]] = None) -> int:
         """
-        Count memory items matching the given filter.
+        Count memory items matching the given filters.
         
         Args:
-            filter: Optional filter conditions
+            filters: Optional dict of filter conditions (metadata/tags/tiers/etc.)
             
         Returns:
             int: Count of matching memory items
@@ -584,10 +589,11 @@ class SQLiteBackend(BaseStorageBackend):
             StorageOperationError: If the count operation fails
         """
         try:
-            # Delegate to the Search component
+            # Normalize to SearchFilter for the Search component
+            search_filter = SearchFilter.model_validate(filters) if filters else None
             count = await self.connection.execute_async(
-                self.search.count,
-                filter
+                self.search_component.count,
+                search_filter
             )
             
             return count

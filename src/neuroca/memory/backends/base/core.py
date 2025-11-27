@@ -29,6 +29,7 @@ from neuroca.memory.exceptions import (
     StorageOperationError,
 )
 from neuroca.memory.interfaces.storage_backend import StorageBackendInterface
+from neuroca.memory.backends.base.search_mixin import UniformSearchMixin
 
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ _NonRetryableExceptions = (ConfigurationError, ItemExistsError, ItemNotFoundErro
 _ResultT = TypeVar("_ResultT")
 
 
-class BaseStorageBackend(StorageBackendInterface, CoreOperations, BatchOperations, abc.ABC):
+class BaseStorageBackend(UniformSearchMixin, StorageBackendInterface, CoreOperations, BatchOperations, abc.ABC):
     """
     Base class for all storage backends.
     
@@ -386,6 +387,7 @@ class BaseStorageBackend(StorageBackendInterface, CoreOperations, BatchOperation
             )
 
         return await self._execute_with_policy("query", _call)
+
 
     async def count(self, filters: Optional[Dict[str, Any]] = None) -> int:  # type: ignore[override]
         """Count items while respecting the configured policy."""

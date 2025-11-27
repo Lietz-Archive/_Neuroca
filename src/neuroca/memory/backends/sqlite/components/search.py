@@ -66,17 +66,25 @@ class SQLiteSearch:
         count_query, count_params = self._build_count_query(query, filter)
         total_count = conn.execute(count_query, count_params).fetchone()[0]
         
-        # Convert rows to memory items
+        # Convert rows to standardized MemorySearchResult list
         results = self._convert_rows_to_results(rows)
-        
-        # Create search results
+
+        # Create standardized search results per MemorySearchResults model
+        options_obj = filter or SearchFilter()
+        try:
+            # Ensure limit/offset and query are reflected in options
+            options_obj = options_obj.model_copy(update={"limit": limit, "offset": offset, "query": query})
+        except AttributeError:
+            # Fallback for Pydantic variants without model_copy
+            options_data = options_obj.model_dump() if hasattr(options_obj, "model_dump") else options_obj.dict()
+            options_data.update({"limit": limit, "offset": offset, "query": query})
+            options_obj = SearchFilter(**options_data)
+
         search_results = SearchResults(
-            query=query,
             results=results,
-            total_results=total_count,
-            page=offset // limit + 1 if limit > 0 else 1,
-            page_size=limit,
-            total_pages=(total_count + limit - 1) // limit if limit > 0 else 1
+            total_count=total_count,
+            query=query,
+            options=options_obj,
         )
         
         logger.debug(f"Search for '{query}' returned {len(results)} results")
@@ -226,11 +234,6 @@ class SQLiteSearch:
             """)
             params.append(filter.min_importance)
         
-        if filter.max_importance is not None:
-            where_clauses.append("""
-                (json_extract(mm.metadata_json, '$.importance') <= ?)
-            """)
-            params.append(filter.max_importance)
         
         if filter.status:
             where_clauses.append("""
@@ -239,17 +242,17 @@ class SQLiteSearch:
             params.append(filter.status)
         
         if filter.tags:
-            placeholders = ", ".join(["?"] * len(filter.tags))
-            where_clauses.append(f"""
-                m.id IN (
-                    SELECT memory_id FROM memory_tags
-                    WHERE tag IN ({placeholders})
-                    GROUP BY memory_id
-                    HAVING COUNT(DISTINCT tag) = ?
+            # Build safe ANDed EXISTS clauses; parameterized binding per tag avoids dynamic IN list
+            for _tag in filter.tags:
+                where_clauses.append(
+                    """
+                    EXISTS (
+                        SELECT 1 FROM memory_tags mt2
+                        WHERE mt2.memory_id = m.id AND mt2.tag = ?
+                    )
+                    """
                 )
-            """)
-            params.extend(filter.tags)
-            params.append(len(filter.tags))
+                params.append(_tag)
         
         if filter.created_after:
             where_clauses.append("m.created_at >= ?")
@@ -300,11 +303,12 @@ class SQLiteSearch:
                 metadata=metadata
             )
             
-            # For simplicity, use a constant score
+            # For simplicity, use a constant relevance score
             # In a real implementation, you might want to calculate relevance scores
             score = 1.0
-            
-            results.append(SearchResult(memory=memory_item, score=score))
+
+            # Tier is required by the uniform result schema; use backend identifier
+            results.append(SearchResult(memory=memory_item, relevance=score, tier="sqlite"))
 
         return results
 

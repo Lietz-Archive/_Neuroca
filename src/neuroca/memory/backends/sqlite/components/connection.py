@@ -63,10 +63,22 @@ class SQLiteConnection:
             db_path: Path to the SQLite database file
             connection_timeout: Connection timeout in seconds
         """
-        self.db_path = db_path
         self.connection_timeout = connection_timeout
         self._lock = asyncio.Lock()
         self._thread_local = threading.local()
+        # Use a shared in-memory database so all per-thread connections see the same schema
+        self._use_uri = False
+        if db_path == ":memory:":
+            # Shared in-memory database across multiple connections
+            self.db_path = "file:neuroca_shared?mode=memory&cache=shared"
+            self._use_uri = True
+        else:
+            self.db_path = db_path
+            # Treat SQLite URI-style targets ("file:...") as requiring uri=True so that
+            # shared in-memory databases like "file:neuroca_mtm_shared?mode=memory&cache=shared"
+            # work across thread-local connections.
+            if isinstance(self.db_path, str) and self.db_path.startswith("file:"):
+                self._use_uri = True
     
     def _ensure_connection(self) -> None:
         """
@@ -85,7 +97,8 @@ class SQLiteConnection:
                 self.db_path,
                 timeout=self.connection_timeout,
                 isolation_level=None,  # autocommit mode
-                detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES
+                detect_types=sqlite3.PARSE_DECLTYPES | sqlite3.PARSE_COLNAMES,
+                uri=self._use_uri,
             )
             self._thread_local.conn.row_factory = sqlite3.Row
             

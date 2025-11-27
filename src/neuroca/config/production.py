@@ -37,7 +37,7 @@ if not SECRET_KEY:
     raise ValueError("Production environment requires NEUROCA_SECRET_KEY to be set")
 
 # Host and port configuration
-HOST = os.environ.get('NEUROCA_HOST', '0.0.0.0')
+HOST = os.environ.get('NEUROCA_HOST', '127.0.0.1')  # Default to loopback; set NEUROCA_HOST to bind externally
 PORT = int(os.environ.get('NEUROCA_PORT', '8000'))
 
 # Security settings

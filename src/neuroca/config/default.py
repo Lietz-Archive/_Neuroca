@@ -183,7 +183,7 @@ VECTOR_DB_URL = DATABASE["vector_store"]["connection_string"]
 
 # API settings
 API = {
-    "host": "0.0.0.0",
+    "host": "127.0.0.1",  # Bind loopback by default; production must explicitly override if needed
     "port": 8000,
     "workers": 4,
     "cors_origins": ["*"],  # Restrict in production

@@ -786,7 +786,7 @@ services:
             
         try:
             import requests
-            requests.post(self.config.notification_webhook, json=message)
+            requests.post(self.config.notification_webhook, json=message, timeout=10)
         except Exception as e:
             logger.warning(f"Failed to send notification: {e}")
     

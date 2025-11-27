@@ -270,8 +270,8 @@ class VectorBackend(BaseStorageBackend):
             options=options,
         )
 
-    async def count(self, filter: Optional[MemorySearchOptions] = None) -> int:
-        return await self._count_items(filter.metadata_filters if filter else None)
+    async def count(self, filters: Optional[Dict[str, Any]] = None) -> int:
+        return await self._count_items(filters)
 
     async def get_stats(self) -> StorageStats:  # type: ignore[override]
         return await self.stats_component.get_stats()

@@ -101,13 +101,15 @@ class SQLStats:
         Returns:
             Tuple of (total_count, active_count, archived_count)
         """
-        query = f"""
-            SELECT
-                COUNT(*) as total,
-                COUNT(*) FILTER (WHERE metadata->>'status' = 'active') as active_count,
-                COUNT(*) FILTER (WHERE metadata->>'status' = 'archived') as archived_count
-            FROM {self.schema.qualified_table_name}
-        """
+        # Use centralized, validated, and quoted identifier
+        table = self.schema.qualified_table_name
+        query = (
+            "SELECT "
+            "COUNT(*) as total, "
+            "COUNT(*) FILTER (WHERE metadata->>'status' = 'active') as active_count, "
+            "COUNT(*) FILTER (WHERE metadata->>'status' = 'archived') as archived_count "
+            "FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+        )
         
         result = await self.connection.execute_query(query)
         
@@ -124,12 +126,13 @@ class SQLStats:
         Returns:
             int: Estimated size in bytes
         """
-        query = f"""
+        # Use server-side quote_ident to safely construct regclass from schema and table params
+        query = """
             SELECT
-                pg_total_relation_size('{self.schema.qualified_table_name}'::regclass) as total_size
+                pg_total_relation_size((quote_ident($1) || '.' || quote_ident($2))::regclass) as total_size
         """
         
-        result = await self.connection.execute_query(query)
+        result = await self.connection.execute_query(query, [self.schema.schema, self.schema.table_name])
         
         if not result:
             return 0
@@ -143,11 +146,12 @@ class SQLStats:
         Returns:
             int: Estimated size in bytes
         """
-        query = f"""
-            SELECT
-                SUM(pg_column_size(metadata)) as metadata_size
-            FROM {self.schema.qualified_table_name}
-        """
+        table = self.schema.qualified_table_name
+        query = (
+            "SELECT "
+            "SUM(pg_column_size(metadata)) as metadata_size "
+            "FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+        )
         
         result = await self.connection.execute_query(query)
         
@@ -163,13 +167,14 @@ class SQLStats:
         Returns:
             Tuple of (average_age_seconds, oldest_age_seconds, newest_age_seconds)
         """
-        query = f"""
-            SELECT
-                EXTRACT(EPOCH FROM (NOW() - AVG(created_at))) as avg_age_seconds,
-                EXTRACT(EPOCH FROM (NOW() - MIN(created_at))) as oldest_age_seconds,
-                EXTRACT(EPOCH FROM (NOW() - MAX(created_at))) as newest_age_seconds
-            FROM {self.schema.qualified_table_name}
-        """
+        table = self.schema.qualified_table_name
+        query = (
+            "SELECT "
+            "EXTRACT(EPOCH FROM (NOW() - AVG(created_at))) as avg_age_seconds, "
+            "EXTRACT(EPOCH FROM (NOW() - MIN(created_at))) as oldest_age_seconds, "
+            "EXTRACT(EPOCH FROM (NOW() - MAX(created_at))) as newest_age_seconds "
+            "FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+        )
         
         result = await self.connection.execute_query(query)
         
@@ -208,14 +213,14 @@ class SQLStats:
         Returns:
             bool: True if indexes exist, False otherwise
         """
-        query = f"""
+        query = """
             SELECT COUNT(*) as index_count
             FROM pg_indexes
-            WHERE schemaname = '{self.schema.schema}'
-            AND tablename = '{self.schema.table_name}'
+            WHERE schemaname = $1
+            AND tablename = $2
         """
         
-        result = await self.connection.execute_query(query)
+        result = await self.connection.execute_query(query, [self.schema.schema, self.schema.table_name])
         
         if not result:
             return False
@@ -229,13 +234,14 @@ class SQLStats:
         Returns:
             Dict[str, int]: Dictionary mapping status values to counts
         """
-        query = f"""
-            SELECT
-                metadata->>'status' as status,
-                COUNT(*) as count
-            FROM {self.schema.qualified_table_name}
-            GROUP BY metadata->>'status'
-        """
+        table = self.schema.qualified_table_name
+        query = (
+            "SELECT "
+            "metadata->>'status' as status, "
+            "COUNT(*) as count "
+            "FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+            "GROUP BY metadata->>'status'"
+        )
         
         result = await self.connection.execute_query(query)
         
@@ -251,14 +257,15 @@ class SQLStats:
         Returns:
             Dict[str, int]: Dictionary mapping tag values to counts
         """
-        query = f"""
-            SELECT
-                jsonb_array_elements_text(metadata->'tags') as tag,
-                COUNT(*) as count
-            FROM {self.schema.qualified_table_name}
-            WHERE jsonb_typeof(metadata->'tags') = 'array'
-            GROUP BY tag
-        """
+        table = self.schema.qualified_table_name
+        query = (
+            "SELECT "
+            "jsonb_array_elements_text(metadata->'tags') as tag, "
+            "COUNT(*) as count "
+            "FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+            "WHERE jsonb_typeof(metadata->'tags') = 'array' "
+            "GROUP BY tag"
+        )
         
         result = await self.connection.execute_query(query)
         
@@ -274,14 +281,15 @@ class SQLStats:
         Returns:
             Dict: Access statistics
         """
-        query = f"""
-            SELECT
-                AVG(access_count) as avg_access_count,
-                MAX(access_count) as max_access_count,
-                MIN(access_count) as min_access_count,
-                EXTRACT(EPOCH FROM (NOW() - MAX(last_accessed))) as seconds_since_last_access
-            FROM {self.schema.qualified_table_name}
-        """
+        table = self.schema.qualified_table_name
+        query = (
+            "SELECT "
+            "AVG(access_count) as avg_access_count, "
+            "MAX(access_count) as max_access_count, "
+            "MIN(access_count) as min_access_count, "
+            "EXTRACT(EPOCH FROM (NOW() - MAX(last_accessed))) as seconds_since_last_access "
+            "FROM " + table + " "  # nosec B608: identifier validated and quoted in SQLSchema.qualified_table_name
+        )
         
         result = await self.connection.execute_query(query)
         

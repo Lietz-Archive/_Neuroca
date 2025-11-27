@@ -173,11 +173,12 @@ class SQLSearch:
             Tuple containing search query, count query, and parameters
         """
         # Prepare base query
-        select_clause = f"""
-            SELECT *,
-                metadata->>'status' as status
-            FROM {self.schema.qualified_table_name}
-        """
+        table = self.schema.qualified_table_name
+        select_clause = (
+            "SELECT *, "  # nosec B608: static SELECT fragment (no identifiers or user input)
+            "metadata->>'status' as status "
+            "FROM " + table + " "
+        )
         
         # Build where clauses and params
         where_clauses = []
@@ -237,22 +238,24 @@ class SQLSearch:
         where_clause = " WHERE " + " AND ".join(where_clauses) if where_clauses else ""
         
         # Add order by, limit, and offset
-        search_query = f"""
-            {select_clause}
-            {where_clause}
-            ORDER BY created_at DESC
-            LIMIT ${param_idx} OFFSET ${param_idx+1}
-        """
+        limit_idx = param_idx
+        offset_idx = param_idx + 1
+        search_query = (
+            select_clause
+            + (("\n" + where_clause) if where_clause else "")
+            + "\nORDER BY created_at DESC\n"
+            + "LIMIT $" + str(limit_idx) + " OFFSET $" + str(offset_idx)
+        )
         
         # Add limit and offset params
         params.extend([limit, offset])
         
         # Build count query (same as search query but with COUNT(*) and no LIMIT/OFFSET)
-        count_query = f"""
-            SELECT COUNT(*) as count
-            FROM {self.schema.qualified_table_name}
-            {where_clause}
-        """
+        count_query = (
+            "SELECT COUNT(*) as count "
+            "FROM " + table + " "  # nosec B608: identifier composed safely via whitelist + quoting
+            + where_clause
+        )
         
         return search_query, count_query, params
     
@@ -267,10 +270,11 @@ class SQLSearch:
             Tuple containing count query and parameters
         """
         # Prepare base query
-        select_clause = f"""
-            SELECT COUNT(*) as count
-            FROM {self.schema.qualified_table_name}
-        """
+        table = self.schema.qualified_table_name
+        select_clause = (
+            "SELECT COUNT(*) as count "  # nosec B608: static SELECT fragment (no identifiers or user input)
+            "FROM " + table + " "
+        )
         
         # Build where clauses and params
         where_clauses = []
@@ -323,6 +327,6 @@ class SQLSearch:
         where_clause = " WHERE " + " AND ".join(where_clauses) if where_clauses else ""
         
         # Complete query
-        count_query = f"{select_clause}{where_clause}"
+        count_query = select_clause + where_clause
         
         return count_query, params

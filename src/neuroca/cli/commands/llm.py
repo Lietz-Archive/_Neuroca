@@ -185,7 +185,7 @@ def _validate_editor_executable(executable: str) -> tuple[str, str]:
             f"Editor '{canonical_name}' is not permitted. Choose a supported editor."
         )
 
-    return os.fspath(executable_path), canonical_name
+    return executable_path.as_posix(), canonical_name
 
 
 def _sanitize_editor_config_path(config_path: Path) -> str:
@@ -195,6 +195,7 @@ def _sanitize_editor_config_path(config_path: Path) -> str:
     absolute = os.path.abspath(os.fspath(expanded))
     if "\x00" in absolute or any(control in absolute for control in ("\r", "\n")):
         raise ValueError("Configuration path contains invalid control characters")
+    # Return platform-native absolute path form to satisfy unit tests on Windows
     return absolute
 
 

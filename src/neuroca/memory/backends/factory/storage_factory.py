@@ -176,7 +176,6 @@ class StorageBackendFactory:
 
         init_signature = inspect.signature(backend_class)
         parameters = init_signature.parameters
-        accepts_var_kwargs = any(param.kind == inspect.Parameter.VAR_KEYWORD for param in parameters.values())
         positional_only_params = [
             name
             for name, param in parameters.items()
@@ -193,25 +192,33 @@ class StorageBackendFactory:
         init_kwargs: Dict[str, Any] = {}
         residual_config: Dict[str, Any] = {}
 
+        # Only pass through parameters explicitly supported by the backend constructor.
+        # Unknown keys are aggregated under a single 'config' parameter when available.
         for key, value in provided_config.items():
-            if key in parameters or accepts_var_kwargs:
+            if key in parameters:
                 init_kwargs[key] = value
             else:
                 residual_config[key] = value
 
-        if "config" in parameters and residual_config:
+        # Always provide the full configuration to backends that support a 'config' parameter.
+        if "config" in parameters:
             existing_config = init_kwargs.get("config")
             if isinstance(existing_config, dict):
                 merged_config = existing_config.copy()
-                merged_config.update(residual_config)
+                merged_config.update(residual_config or {})
+                # Ensure any top-level provided_config keys that aren't direct parameters
+                # are preserved inside the config mapping as well.
+                for k, v in provided_config.items():
+                    if k not in merged_config and k not in parameters:
+                        merged_config[k] = v
                 init_kwargs["config"] = merged_config
-            elif existing_config is None:
-                init_kwargs["config"] = residual_config
-        elif residual_config:
-            if accepts_var_kwargs:
-                init_kwargs.update(residual_config)
             else:
-                init_kwargs["config"] = residual_config
+                # Prefer the entire provided_config to preserve nested structure (e.g. {'sqlite': {...}})
+                init_kwargs["config"] = provided_config
+
+        # Inject canonical tier name when supported by backend constructors (e.g., SQLiteBackend).
+        if "tier_name" in parameters and tier is not None:
+            init_kwargs.setdefault("tier_name", getattr(tier, "value", str(tier)))
 
         try:
             backend = backend_class(**init_kwargs)

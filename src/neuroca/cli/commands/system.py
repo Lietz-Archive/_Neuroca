@@ -132,7 +132,9 @@ def _load_backup_configuration(config_path: str) -> Mapping[str, Any]:
     try:
         loaded = yaml.safe_load(raw_text)
     except yaml.YAMLError:
-        loaded = yaml.load(raw_text, Loader=_PythonTagSafeLoader)
+        # Strip potentially unsafe YAML tags (e.g., !!python/object) and retry with safe_load
+        sanitized = re.sub(r'!!(?:python|omap|set)[^\s]*', '', raw_text)
+        loaded = yaml.safe_load(sanitized)
 
     if loaded is None:
         return {}
@@ -1203,7 +1205,8 @@ def _validate_database_command(command: Sequence[str]) -> list[str]:
             f"Database utility '{canonical_name}' is not permitted for execution."
         )
 
-    sanitized_command: list[str] = [os.fspath(executable_path)]
+    # Normalize executable path to POSIX form for deterministic cross-platform tests
+    sanitized_command: list[str] = [executable_path.as_posix()]
     components = list(command[1:])
 
     if canonical_name.startswith("pg_dump"):

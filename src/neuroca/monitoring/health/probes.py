@@ -896,7 +896,8 @@ class NetworkHealthProbe(HealthProbe):
         canonical_name = executable_path.name.lower()
         if canonical_name not in NetworkHealthProbe._SAFE_PING_EXECUTABLES:
             raise ValueError("Ping executable is not in the allow-list of permitted binaries")
-        return os.fspath(executable_path)
+        # Normalize to POSIX for deterministic cross-platform comparisons in tests
+        return executable_path.as_posix()
 
     @staticmethod
     def _sanitize_ping_flags(param: str, timeout_flag: str) -> tuple[str, str]:

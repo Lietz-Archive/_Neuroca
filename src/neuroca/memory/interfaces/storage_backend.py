@@ -12,6 +12,7 @@ provide efficient, reliable storage and retrieval of data with their specific te
 import abc
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple, Union
+from neuroca.memory.models.search import MemorySearchOptions, MemorySearchResults
 
 
 class StorageBackendInterface(abc.ABC):
@@ -244,6 +245,33 @@ class StorageBackendInterface(abc.ABC):
             
         Raises:
             StorageOperationError: If the query operation fails
+        """
+        pass
+
+    @abc.abstractmethod
+    async def search(
+        self,
+        query: str,
+        filter: Optional[MemorySearchOptions] = None,
+        limit: int = 10,
+        offset: int = 0,
+        query_embedding: Optional[List[float]] = None,
+    ) -> MemorySearchResults:
+        """
+        Uniform search operation across all backends.
+
+        Args:
+            query: Search query string (may be ignored by vector-only backends).
+            filter: Optional MemorySearchOptions with metadata/field constraints.
+            limit: Maximum number of results to return.
+            offset: Number of results to skip (for pagination).
+            query_embedding: Optional embedding for vector-capable backends.
+
+        Returns:
+            MemorySearchResults: Results with standardized fields.
+
+        Raises:
+            StorageOperationError: If the search operation fails.
         """
         pass
     

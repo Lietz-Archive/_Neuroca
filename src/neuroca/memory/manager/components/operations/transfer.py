@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import asyncio
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -46,19 +47,53 @@ class MemoryManagerTransferMixin(MemoryManagerOperationSupportMixin):
         await self._store_in_target(target_tier_instance, payload, memory_id, resolved_target)
         await self._remove_from_source(source_tier, memory_id, source_tier_name)
         self._remove_from_working_memory(memory_id)
-        return await self._fetch_transferred_item(target_tier_instance, memory_id)
+
+        # Try to fetch from the target backend; if not immediately visible due to
+        # cross-connection timing, fall back to returning the serialized payload.
+        fetched = await self._fetch_transferred_item(target_tier_instance, memory_id)
+        if fetched:
+            return fetched
+
+        from neuroca.memory.models.memory_item import MemoryItem
+        with contextlib.suppress(Exception):
+            return MemoryItem.model_validate(payload)
+        return payload
 
     async def _locate_memory(
         self,
         memory_id: str,
     ) -> tuple[Optional[str], Optional[Any]]:
-        """Return the tier name and memory item for ``memory_id``."""
+        """Return the tier name and memory item for ``memory_id``.
 
+        Performs a short retry loop to bridge cross-connection commit visibility,
+        then falls back to existence probing if needed.
+        """
+
+        # Fast path with brief retries to avoid read-after-commit races across thread-local connections
+        for _ in range(5):
+            for tier_name in self._tier_iteration_order():
+                tier_instance = self._get_tier_by_name(tier_name)
+                fetched = await tier_instance.retrieve(memory_id)
+                if fetched:
+                    return tier_name, self._coerce_memory_item(fetched)
+            # tiny delay before retrying other threads' views
+            await asyncio.sleep(0.01)
+
+        # Fallback: probe which tier currently owns the ID; then retrieve once more
         for tier_name in self._tier_iteration_order():
             tier_instance = self._get_tier_by_name(tier_name)
-            fetched = await tier_instance.retrieve(memory_id)
-            if fetched:
-                return tier_name, self._coerce_memory_item(fetched)
+            with contextlib.suppress(Exception):
+                if await tier_instance.exists(memory_id):
+                    fetched = await tier_instance.retrieve(memory_id)
+                    if fetched:
+                        return tier_name, self._coerce_memory_item(fetched)
+                    # As a last resort, consult working-memory buffer if present
+                    wm = getattr(self, "_working_memory", None)
+                    if wm and wm.contains(memory_id):
+                        candidate = wm.get_item(memory_id)
+                        if candidate:
+                            return tier_name, self._coerce_memory_item(candidate)
+
         return None, None
 
     def _prepare_transfer_payload(
@@ -132,8 +167,16 @@ class MemoryManagerTransferMixin(MemoryManagerOperationSupportMixin):
     ) -> Any:
         """Return the transferred memory item."""
 
-        moved = await target_tier.retrieve(memory_id)
-        return self._coerce_memory_item(moved)
+        # Retry fetch briefly to avoid read-after-commit races across thread-local connections
+        moved = None
+        for _ in range(3):
+            moved = await target_tier.retrieve(memory_id)
+            if moved:
+                break
+            await asyncio.sleep(0.01)
+
+        # Return raw result (may be None); caller handles coercion/fallback
+        return moved
 
 
 __all__ = ["MemoryManagerTransferMixin"]

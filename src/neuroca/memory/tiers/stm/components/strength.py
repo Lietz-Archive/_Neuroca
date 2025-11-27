@@ -56,32 +56,44 @@ class STMStrengthCalculator:
     async def calculate_strength(self, memory_item: MemoryItem) -> float:
         """
         Calculate the strength of a memory based on tier-specific criteria.
-        
+
         In STM, strength represents freshness - a recently created memory
-        has high strength, which decays over time.
-        
+        has high strength, which decays over time. Manual decay operations
+        persist a strength value in metadata that should take precedence.
+
         Args:
             memory_item: The memory item
-            
+
         Returns:
             Strength value between 0.0 and 1.0
         """
         # If already expired, strength is 0
         if memory_item.metadata.status == MemoryStatus.EXPIRED:
             return 0.0
-        
-        # Calculate time since creation
+
+        # If a persisted strength value exists (e.g., via manual decay), prefer it.
+        persisted = getattr(memory_item.metadata, "strength", None)
+        if persisted is not None:
+            try:
+                persisted_f = float(persisted)
+                # Clamp to [0,1] to ensure stability
+                return max(0.0, min(1.0, persisted_f))
+            except (TypeError, ValueError):
+                # Fall back to time-based if persisted value is invalid
+                pass
+
+        # Time-based freshness fallback
         created_timestamp = memory_item.metadata.tags.get("created_timestamp")
         if created_timestamp is None:
             # If no creation timestamp, use a default strength
             return 0.5
-        
+
         # Calculate elapsed time in minutes
         elapsed_minutes = (time.time() - created_timestamp) / 60.0
-        
+
         # Apply decay rate
         strength = max(0.0, 1.0 - (elapsed_minutes * self._decay_rate))
-        
+
         return strength
     
     async def update_strength(self, memory_item: MemoryItem, delta: float) -> float:

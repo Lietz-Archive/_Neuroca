@@ -31,7 +31,7 @@ def create_exporter(config: Dict[str, Any]) -> MetricExporter:
             name=name,
             endpoint=str(config.get("endpoint", "/metrics")),
             port=int(config.get("port", 9090)),
-            host=str(config.get("host", "0.0.0.0")),
+            host=str(config.get("host", "127.0.0.1")),  # Default loopback; set config.host to bind externally
             batch_size=batch_size,
             flush_interval=flush_interval,
         )
