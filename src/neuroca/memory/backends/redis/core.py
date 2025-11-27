@@ -363,19 +363,20 @@ class RedisBackend(BaseStorageBackend):
             logger.error(error_msg, exc_info=True)
             raise StorageOperationError(error_msg) from e
     
-    async def get_stats(self) -> StorageStats:
+    async def get_stats(self) -> dict:
         """
         Get statistics about the Redis storage.
-        
+
         Returns:
-            StorageStats: Storage statistics
-            
+            dict: Storage statistics serialized to a plain dictionary
+
         Raises:
             StorageOperationError: If the get stats operation fails
         """
         try:
-            # Delegate to Stats component
-            return await self.stats.get_stats()
+            # Delegate to Stats component and normalize to dict
+            stats_obj = await self.stats.get_stats()
+            return stats_obj.model_dump() if hasattr(stats_obj, "model_dump") else dict(stats_obj)
         except Exception as e:
             error_msg = f"Failed to get storage statistics: {str(e)}"
             logger.error(error_msg, exc_info=True)

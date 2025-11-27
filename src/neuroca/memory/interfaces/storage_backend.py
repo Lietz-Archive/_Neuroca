@@ -274,6 +274,21 @@ class StorageBackendInterface(abc.ABC):
             StorageOperationError: If the search operation fails.
         """
         pass
+
+    async def search_results(self, options: MemorySearchOptions) -> MemorySearchResults:
+        """
+        Standardized search wrapper using MemorySearchOptions.
+
+        This non-abstract helper constructs arguments for 'search' to ensure a uniform
+        callsite across backends while preserving compatibility with existing implementations.
+        """
+        return await self.search(
+            query=getattr(options, "query", "") or "",
+            filter=options,
+            limit=int(getattr(options, "limit", 10) or 10),
+            offset=int(getattr(options, "offset", 0) or 0),
+            query_embedding=getattr(options, "embedding", None),
+        )
     
     #-----------------------------------------------------------------------
     # Vector Operations (optional for vector-capable backends)

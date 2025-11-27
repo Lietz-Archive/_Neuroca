@@ -273,8 +273,9 @@ class VectorBackend(BaseStorageBackend):
     async def count(self, filters: Optional[Dict[str, Any]] = None) -> int:
         return await self._count_items(filters)
 
-    async def get_stats(self) -> StorageStats:  # type: ignore[override]
-        return await self.stats_component.get_stats()
+    async def get_stats(self) -> dict:
+        stats_obj = await self.stats_component.get_stats()
+        return stats_obj.model_dump() if hasattr(stats_obj, "model_dump") else dict(stats_obj)
 
     async def similarity_search(
         self,

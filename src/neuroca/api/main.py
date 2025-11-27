@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from neuroca.api.routes.llm import router as llm_router
+from neuroca.api.routes import register_routes
 
 from neuroca.monitoring.logging import configure_logging, get_logger
 
@@ -40,8 +40,8 @@ except Exception:
     # Non-fatal; API still functions without UI mount
     UI_AVAILABLE = False
 
-# Expose a persistent LLM JSON endpoint at /api/llm/query
-app.include_router(llm_router, prefix="/api")
+# Register available API routers (LLM, memory, health, etc.) under API prefix
+register_routes(app)
 
 
 @app.get("/")

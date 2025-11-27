@@ -94,6 +94,48 @@ curl -X POST https://api.neuroca.dev/v1/cognitive/process \
 | `/v1/health/status` | GET | Get system health status |
 | `/v1/config` | GET/PUT | Get or update configuration |
 
+#### Memory Search (HTTP Service v1)
+
+The HTTP service exposes versioned memory endpoints under `/api/v1` that implement the uniform backend feature contract using the standardized models in [`search.py`](_Neuroca/src/neuroca/memory/models/search.py:1).
+
+- POST `/api/v1/memory/search` — returns MemorySearchResults (list of MemorySearchResult)
+- POST `/api/v1/memory/count` — returns an integer count of matches
+- GET  `/api/v1/memory/stats`  — returns a statistics dictionary
+
+Examples (local dev server at http://127.0.0.1:8000):
+
+Search:
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/memory/search \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "project deadline",
+    "tiers": ["stm","mtm","ltm"],
+    "tags": ["planning","milestone"],
+    "metadata_filters": { "tags.team": "engineering" },
+    "limit": 10,
+    "offset": 0
+  }'
+```
+
+Count:
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/memory/count \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "project deadline",
+    "tiers": ["stm","mtm","ltm"],
+    "metadata_filters": { "tags.team": "engineering" }
+  }'
+```
+
+Stats:
+```bash
+curl -X GET http://127.0.0.1:8000/api/v1/memory/stats
+```
+
+For embedded (in-process) usage, construct `MemorySearchOptions` and call your memory manager directly; the HTTP endpoints mirror the same contract.
+
 ### API Response Format
 
 All API responses follow a standard format:

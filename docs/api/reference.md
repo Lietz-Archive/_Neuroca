@@ -118,6 +118,33 @@ state = await monitor.assess_current_state()
 
 ## REST API Endpoints
 
+### Service modes and prerequisites
+
+Neuroca can be integrated either in-process (embedded Python library) or via a local HTTP service (FastAPI). When running the HTTP service, some routes (e.g., OAuth2 or any Form-dependent endpoints) require the python-multipart package to be installed at app startup.
+
+- Embedded library (Python, in-process):
+  - Import and call Neuroca directly; multipart not required.
+- Local HTTP service (FastAPI app):
+  - Requires python-multipart for form parsing during route registration.
+  - Recommended pin: python-multipart>=0.0.9,<0.1.0
+  - Already pinned in repository manifests:
+    - [`requirements.txt`](_Neuroca/requirements.txt)
+    - [`pyproject.toml`](_Neuroca/pyproject.toml)
+
+Install on Windows PowerShell (HTTP service mode):
+```powershell
+.\venv\Scripts\Activate
+pip install "python-multipart>=0.0.9,<0.1.0"
+```
+
+Poetry users:
+```bash
+poetry add "python-multipart>=0.0.9,<0.1.0"
+```
+
+If python-multipart is missing, FastAPI will emit a startup error such as:
+"Missing dependency 'python-multipart'. Form data requires 'python-multipart' to be installed."
+
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/v1/memory/items` | GET | Retrieve memory items |
@@ -126,6 +153,8 @@ state = await monitor.assess_current_state()
 | `/api/v1/memory/items/{id}` | PUT | Update a memory item |
 | `/api/v1/memory/items/{id}` | DELETE | Delete a memory item |
 | `/api/v1/memory/search` | POST | Search memory |
+| `/api/v1/memory/count` | POST | Count memory matches |
+| `/api/v1/memory/stats` | GET | Memory statistics |
 | `/api/v1/health/status` | GET | Get system health status |
 | `/api/v1/health/components` | GET | List health monitored components |
 | `/api/v1/health/metrics` | GET | Get health metrics |

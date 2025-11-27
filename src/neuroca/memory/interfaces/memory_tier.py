@@ -16,6 +16,9 @@ import abc
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
+from neuroca.memory.models.memory_item import MemoryItem
+from neuroca.memory.models.search import MemorySearchOptions, MemorySearchResult, MemorySearchResults
+
 
 class MemoryTierInterface(abc.ABC):
     """
@@ -203,7 +206,41 @@ class MemoryTierInterface(abc.ABC):
             TierOperationError: If the search operation fails
         """
         pass
-    
+
+    async def search_results(self, options: MemorySearchOptions) -> MemorySearchResults:
+        """
+        Standardized search wrapper that returns MemorySearchResults.
+
+        This preserves the existing abstract 'search' contract (which returns
+        a list of memory dictionaries) while providing a uniform result model
+        to callers that require standardized schemas across tiers and backends.
+        """
+        res = await self.search(
+            query=getattr(options, "query", None),
+            filters=getattr(options, "metadata_filters", None),
+            limit=int(getattr(options, "limit", 10) or 10),
+            offset=int(getattr(options, "offset", 0) or 0),
+        )
+
+        items: List[MemorySearchResult] = []
+        tier = getattr(self, "tier_name", "unknown")
+        for i, entry in enumerate(res, 1):
+            try:
+                m = MemoryItem.model_validate(entry) if isinstance(entry, dict) else entry
+            except Exception:
+                # Skip entries that cannot be coerced to MemoryItem
+                continue
+            items.append(
+                MemorySearchResult(memory=m, relevance=1.0, tier=tier, rank=i)
+            )
+
+        return MemorySearchResults(
+            results=items,
+            total_count=len(res),
+            query=getattr(options, "query", "") or "",
+            options=options,
+        )
+        
     @abc.abstractmethod
     async def get_recent(self, limit: int = 10) -> List[Dict[str, Any]]:
         """

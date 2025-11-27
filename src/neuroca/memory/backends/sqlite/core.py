@@ -164,12 +164,13 @@ class SQLiteBackend(BaseStorageBackend):
             raise StorageOperationError(f"Failed to clear all items: {str(e)}") from e
 
     async def _get_backend_stats(self) -> dict:
-        """Get statistics about the backend storage."""
-        try:
-            stats = await self.get_stats()
-            return stats.model_dump()
-        except Exception as e:
-            raise StorageOperationError(f"Failed to get backend stats: {str(e)}") from e
+      """Get statistics about the backend storage."""
+      try:
+          # Fetch backend-native stats object and normalize to plain dict
+          stats_obj = await self.connection.execute_async(self.stats.get_stats)
+          return stats_obj.model_dump() if hasattr(stats_obj, "model_dump") else dict(stats_obj)
+      except Exception as e:
+          raise StorageOperationError(f"Failed to get backend stats: {str(e)}") from e
             
     async def exists(self, memory_id: str) -> bool:
         """Check if a memory item exists by ID."""
@@ -602,23 +603,20 @@ class SQLiteBackend(BaseStorageBackend):
             logger.error(error_msg, exc_info=True)
             raise StorageOperationError(error_msg) from e
     
-    async def get_stats(self) -> StorageStats:
+    async def get_stats(self) -> dict:
         """
         Get statistics about the SQLite storage.
-        
+
         Returns:
-            StorageStats: Storage statistics
-            
+            dict: Storage statistics serialized to a plain dictionary
+
         Raises:
             StorageOperationError: If the get stats operation fails
         """
         try:
-            # Delegate to the Stats component
-            stats = await self.connection.execute_async(
-                self.stats.get_stats
-            )
-            
-            return stats
+            # Delegate to the Stats component and normalize to dict
+            stats_obj = await self.connection.execute_async(self.stats.get_stats)
+            return stats_obj.model_dump() if hasattr(stats_obj, "model_dump") else dict(stats_obj)
         except Exception as e:
             error_msg = f"Failed to get storage statistics: {str(e)}"
             logger.error(error_msg, exc_info=True)

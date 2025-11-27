@@ -6,10 +6,36 @@ This document provides detailed specifications for all API endpoints in the Neur
 
 ## Base URL
 
-```
-https://api.neuroca.dev/v1 // Not implemented
+- Local development: http://127.0.0.1:8000/api
+- Production: https://api.neuroca.dev/api
+- Versioning: endpoints are versioned under `/api/v1` (e.g., `/api/v1/memory/search`)
+
+## Service modes and prerequisites
+
+Neuroca can be integrated either in-process (embedded library) or via a local HTTP service. Some routes in the HTTP service rely on form parsing (OAuth2 and related dependencies), which requires the python-multipart package at app startup.
+
+- Embedded library (Python, in-process):
+  - Import and call Neuroca directly; no multipart requirement.
+- Local HTTP service (FastAPI app):
+  - Requires python-multipart for form parsing during route registration.
+  - Recommended pin: python-multipart>=0.0.9,<0.1.0
+  - Already pinned in repository manifests:
+    - [`requirements.txt`](_Neuroca/requirements.txt)
+    - [`pyproject.toml`](_Neuroca/pyproject.toml)
+
+Install on Windows PowerShell (HTTP service mode):
+```powershell
+.\venv\Scripts\Activate
+pip install "python-multipart>=0.0.9,<0.1.0"
 ```
 
+Poetry users:
+```bash
+poetry add "python-multipart>=0.0.9,<0.1.0"
+```
+
+Note: If python-multipart is missing, FastAPI will emit a startup error similar to:
+"Missing dependency 'python-multipart'. Form data requires 'python-multipart' to be installed."
 ## Authentication
 
 All API requests require authentication using JWT (JSON Web Tokens). Include the token in the Authorization header:
@@ -139,6 +165,104 @@ Invalidates the current JWT token.
 
 ### Memory System Endpoints
 
+#### HTTP Service v1 (versioned)
+- POST `/api/v1/memory/search` — returns [MemorySearchResults() ](_Neuroca/src/neuroca/memory/models/search.py:163) via [search_memories() ](_Neuroca/src/neuroca/api/routes/memory_search_v1.py:184)
+- POST `/api/v1/memory/count` — returns int via [count_memories() ](_Neuroca/src/neuroca/api/routes/memory_search_v1.py:265)
+- GET  `/api/v1/memory/stats`  — returns dict via [get_stats() ](_Neuroca/src/neuroca/api/routes/memory_search_v1.py:320)
+
+These endpoints implement the uniform backend feature contract using the standardized models in [search.py ](_Neuroca/src/neuroca/memory/models/search.py:1). For embedded (in-process) usage, construct [MemorySearchOptions() ](_Neuroca/src/neuroca/memory/models/search.py:33) and call your memory service manager accordingly; for HTTP service usage, POST to the above endpoints with a JSON body conforming to MemorySearchOptions.
+
+#### Request/Response Examples (HTTP Service v1)
+
+Example: POST /api/v1/memory/search
+- Body conforms to [`MemorySearchOptions()`](_Neuroca/src/neuroca/memory/models/search.py:33)
+- Response conforms to [`MemorySearchResults()`](_Neuroca/src/neuroca/memory/models/search.py:163) with items of [`MemorySearchResult()`](_Neuroca/src/neuroca/memory/models/search.py:87)
+- Handler: [`search_memories()`](_Neuroca/src/neuroca/api/routes/memory_search_v1.py:184)
+
+Request (JSON):
+```json
+{
+  "query": "project deadline",
+  "tiers": ["stm", "mtm", "ltm"],
+  "tags": ["planning", "milestone"],
+  "metadata_filters": { "tags.team": "engineering" },
+  "limit": 10,
+  "offset": 0,
+  "min_relevance": 0.2,
+  "include_embedding": false
+}
+```
+
+Response (JSON):
+```json
+{
+  "results": [
+    {
+      "memory": {
+        "id": "mtm_8f4f3a7c",
+        "content": { "text": "Deadline confirmed for next Friday." },
+        "metadata": { "tier": "mtm", "user_id": "usr_123", "tags": { "team": "engineering" } }
+      },
+      "relevance": 0.91,
+      "tier": "mtm",
+      "rank": 1
+    }
+  ],
+  "total_count": 42,
+  "query": "project deadline",
+  "options": {
+    "query": "project deadline",
+    "tags": ["planning", "milestone"],
+    "metadata_filters": { "tags.team": "engineering" },
+    "tiers": ["stm", "mtm", "ltm"],
+    "limit": 10,
+    "offset": 0,
+    "min_relevance": 0.2,
+    "include_embedding": false,
+    "sort_by": "relevance",
+    "sort_order": "desc"
+  }
+}
+```
+
+- RBAC/owner scope: Non-admin callers are auto-scoped by owner via metadata filter {"metadata.user_id": &lt;caller_id&gt;}. See handler logic in [`search_memories()`](_Neuroca/src/neuroca/api/routes/memory_search_v1.py:184).
+
+Example: POST /api/v1/memory/count
+- Body: same as [`MemorySearchOptions()`](_Neuroca/src/neuroca/memory/models/search.py:33)
+- Returns: integer match count
+- Handler: [`count_memories()`](_Neuroca/src/neuroca/api/routes/memory_search_v1.py:265)
+
+Request (JSON):
+```json
+{
+  "query": "project deadline",
+  "tiers": ["stm", "mtm", "ltm"],
+  "metadata_filters": { "tags.team": "engineering" }
+}
+```
+
+Response (JSON number):
+```json
+42
+```
+
+Example: GET /api/v1/memory/stats
+- Returns: operational stats dict (system/tier)
+- Handler: [`get_stats()`](_Neuroca/src/neuroca/api/routes/memory_search_v1.py:320)
+
+Response (JSON):
+```json
+{
+  "total": 1200,
+  "by_tier": { "stm": 300, "mtm": 400, "ltm": 500 },
+  "by_user": { "usr_123": 275, "usr_456": 180 },
+  "last_compaction_at": "2025-11-23T22:41:00Z"
+}
+```
+
+Notes:
+- HTTP service mode requires python-multipart during startup for Form/OAuth2 routes. See prerequisites section above and pins in [`requirements.txt`](_Neuroca/requirements.txt) and [`pyproject.toml`](_Neuroca/pyproject.toml).
+- For embedded (in-process) usage, construct [`MemorySearchOptions()`](_Neuroca/src/neuroca/memory/models/search.py:33) and invoke your memory manager directly; the HTTP endpoints mirror the same contract.
 #### GET /memory/working
 
 Retrieves the current state of working memory.
