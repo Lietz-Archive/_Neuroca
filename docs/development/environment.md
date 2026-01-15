@@ -53,6 +53,8 @@ Before setting up the development environment, ensure you have the following ins
    poetry install --with dev,test
    ```
 
+   This installs the development and test extras, including CLI tooling such as `typer` that is required by CLI-related tests.
+
    Use `poetry install` without extras when preparing a runtime-only environment.
 
 4. **Create local environment file**:

@@ -78,25 +78,27 @@ docker-compose up -d
 
 ## Quick Start
 
-Here's a minimal example to get you started with NCA:
+Here's a minimal example using the high-level NeuroCognitiveArchitecture facade and its built-in `process_with_memory` helper:
 
 ```python
-from neuroca import NCA
-from neuroca.memory import WorkingMemory, EpisodicMemory, SemanticMemory
-from neuroca.integration import LLMConnector
+import asyncio
 
-# Initialize the NCA with default settings
-nca = NCA()
+from neuroca.architecture import NeuroCognitiveArchitecture
 
-# Connect to your preferred LLM
-llm_connector = LLMConnector(provider="openai", model="gpt-4")
-nca.set_llm(llm_connector)
+async def main() -> None:
+    """Run a single NCA interaction with persistent memory."""
+    nca = NeuroCognitiveArchitecture.from_env()
+    result = await nca.process_with_memory(
+        "Remember that my favorite metric is CEG",
+        session_id="demo-1",
+    )
+    print(result.text)
 
-# Process input through the cognitive architecture
-response = nca.process("Tell me about the solar system")
-
-print(response)
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
+
+This uses environment and YAML configuration to wire memory and the LLM automatically via the NCA facade. For more details, see the NCA facade architecture guide in `docs/architecture/NEUROCA_NCA_FACADE.md`.
 
 ## Core Concepts
 

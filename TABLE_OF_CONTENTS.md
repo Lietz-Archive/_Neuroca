@@ -19,6 +19,7 @@ This document provides a central navigation point for all documentation in the N
 ### Architecture Documentation
 - [Components](docs/architecture/components.md) - Core system components
 - [Data Flow](docs/architecture/data_flow.md) - Information flow between components
+- [NCA Facade & process API](docs/architecture/NEUROCA_NCA_FACADE.md) - High-level NCA facade and `process()` API
 - [Architecture Decisions](docs/architecture/architecture_decisions.md) - Key architecture decisions
 
 #### Memory System Architecture

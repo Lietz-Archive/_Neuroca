@@ -56,8 +56,13 @@ class SQLiteSearch:
         # Get a connection for the current thread
         conn = self.connection_manager.get_connection()
         
+        # Normalise the requested limit against MemorySearchOptions constraints
+        normalized_limit = limit if limit is not None else 10
+        if normalized_limit > 100:
+            normalized_limit = 100
+
         # Build the query
-        sql_query, params = self._build_search_query(query, filter, limit, offset)
+        sql_query, params = self._build_search_query(query, filter, normalized_limit, offset)
         
         # Execute the query
         rows = conn.execute(sql_query, params).fetchall()
@@ -69,14 +74,31 @@ class SQLiteSearch:
         # Convert rows to memory items
         results = self._convert_rows_to_results(rows)
         
-        # Create search results
+        # Build options compatible with MemorySearchOptions
+        options_data = filter.dict() if filter is not None else {}
+        options_data.setdefault("query", query)
+        options_data.setdefault("limit", normalized_limit)
+        options_data.setdefault("offset", offset or 0)
+        options = SearchFilter(**options_data)
+        
+        # Create search results in the canonical shape
         search_results = SearchResults(
-            query=query,
             results=results,
-            total_results=total_count,
-            page=offset // limit + 1 if limit > 0 else 1,
-            page_size=limit,
-            total_pages=(total_count + limit - 1) // limit if limit > 0 else 1
+            total_count=total_count,
+            query=query,
+            options=options,
+        )
+        # Backwards-compatible pagination-style metadata for legacy callers
+        effective_offset = offset or 0
+        search_results.total_results = total_count
+        search_results.page = (
+            effective_offset // normalized_limit + 1 if normalized_limit > 0 else 1
+        )
+        search_results.page_size = normalized_limit
+        search_results.total_pages = (
+            (total_count + normalized_limit - 1) // normalized_limit
+            if normalized_limit > 0
+            else 1
         )
         
         logger.debug(f"Search for '{query}' returned {len(results)} results")
@@ -226,17 +248,24 @@ class SQLiteSearch:
             """)
             params.append(filter.min_importance)
         
-        if filter.max_importance is not None:
+        max_importance = getattr(filter, "max_importance", None)
+        if max_importance is not None:
             where_clauses.append("""
                 (json_extract(mm.metadata_json, '$.importance') <= ?)
             """)
-            params.append(filter.max_importance)
+            params.append(max_importance)
         
-        if filter.status:
-            where_clauses.append("""
-                (json_extract(mm.metadata_json, '$.status') = ?)
-            """)
-            params.append(filter.status)
+        statuses = getattr(filter, "status", None)
+        if statuses:
+            if isinstance(statuses, str):
+                status_values = [statuses]
+            else:
+                status_values = list(statuses)
+            placeholders = ", ".join(["?"] * len(status_values))
+            where_clauses.append(
+                f"(json_extract(mm.metadata_json, '$.status') IN ({placeholders}))"
+            )
+            params.extend(status_values)
         
         if filter.tags:
             placeholders = ", ".join(["?"] * len(filter.tags))
@@ -300,11 +329,18 @@ class SQLiteSearch:
                 metadata=metadata
             )
             
-            # For simplicity, use a constant score
-            # In a real implementation, you might want to calculate relevance scores
+            # For simplicity, use a constant relevance score; callers can
+            # re-rank results if needed.
             score = 1.0
+            tier_label = "ltm"
             
-            results.append(SearchResult(memory=memory_item, score=score))
+            results.append(
+                SearchResult(
+                    memory=memory_item,
+                    relevance=score,
+                    tier=tier_label,
+                )
+            )
 
         return results
 

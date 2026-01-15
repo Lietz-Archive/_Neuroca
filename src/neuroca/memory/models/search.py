@@ -60,7 +60,7 @@ class MemorySearchOptions(BaseModel):
     sort_order: SearchSortOrder = SearchSortOrder.DESCENDING  # Sort order
     
     # Pagination parameters
-    limit: int = Field(default=10, ge=1, le=100)  # Maximum number of results
+    limit: Optional[int] = Field(default=None, ge=1, le=100)  # Maximum number of results
     offset: int = Field(default=0, ge=0)  # Number of results to skip
     
     # Search behavior parameters
@@ -68,6 +68,14 @@ class MemorySearchOptions(BaseModel):
     include_content: bool = True  # Include full content in results
     include_metadata: bool = True  # Include full metadata in results
     include_embedding: bool = False  # Include embeddings in results
+
+    @field_validator("limit", mode="before")
+    @classmethod
+    def _default_limit(cls, value: Optional[int]) -> Optional[int]:
+        """Normalise limit, treating None as the default value."""
+        if value is None:
+            return 10
+        return value
     
     def dict(self, *args, **kwargs) -> Dict[str, Any]:
         """Override dict() to handle enum values and empty fields."""

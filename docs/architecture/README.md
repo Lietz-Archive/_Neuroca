@@ -55,6 +55,7 @@ This directory contains comprehensive architecture documentation for the Neuroca
 ### Product Surface
 
 - **[16_ux_touchpoints.md](16_ux_touchpoints.md)** — User experience analysis across API, SDK, CLI, integrations
+- **[NEUROCA_NCA_FACADE.md](NEUROCA_NCA_FACADE.md)** — NeuroCognitiveArchitecture facade and `process` API for library consumers
 - **[17_api_surface_openapi.json](17_api_surface_openapi.json)** — OpenAPI 3.0 specification
 
 ### Machine-Readable Output

@@ -15,7 +15,7 @@ import pytest
 from typer.testing import CliRunner
 
 from neuroca.cli.main import app, state as cli_state
-from scripts import basic_memory_test, test_memory_with_llm
+from scripts import basic_memory_test, test_memory_with_llm, nca_ollama_smoke
 
 
 @dataclass
@@ -140,3 +140,35 @@ async def test_conversational_agent_smoke(monkeypatch: pytest.MonkeyPatch) -> No
     assert response
 
     await agent.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_nca_ollama_smoke_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Execute the NCA Ollama smoke run with a stub facade.
+
+    The goal is to verify that the smoke script's run function can be
+    invoked without triggering real network or provider calls.
+    """
+
+    class _StubNCAFacade:
+        @classmethod
+        def from_env(cls) -> "_StubNCAFacade":
+            return cls()
+
+        async def process_with_memory(
+            self,
+            text: str,
+            session_id: str,
+        ) -> SimpleNamespace:
+            return SimpleNamespace(
+                text=f"stubbed: {text}",
+                memory_snapshot={"tiers": {"stm": {"count": 1}, "mtm": {}, "ltm": {}}},
+            )
+
+    monkeypatch.setattr(
+        nca_ollama_smoke,
+        "NeuroCognitiveArchitecture",
+        _StubNCAFacade,
+    )
+
+    await nca_ollama_smoke.run_smoke()

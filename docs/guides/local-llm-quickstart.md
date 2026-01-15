@@ -72,6 +72,36 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
+2b) NCA facade usage (`from_env`)
+
+For higher-level, memory-aware usage, you can let the NCA facade construct and wire the managers for you using the same local-LLM configuration:
+
+```
+import asyncio
+
+from neuroca.architecture import NeuroCognitiveArchitecture
+
+async def main() -> None:
+    """Run a single local Ollama call via the NCA facade with memory enabled."""
+    nca = NeuroCognitiveArchitecture.from_env()
+    result = await nca.process_with_memory(
+        "Say hello from Neuroca via Ollama (with memory).",
+        session_id="local-ollama-demo",
+    )
+    print(result.text)
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+Under the hood, [`python.method NeuroCognitiveArchitecture.from_env()`](src/neuroca/architecture/neuro_cognitive_architecture.py:410):
+
+- Reads `LLM_INTEGRATION` from [`python.class Settings`](src/neuroca/config/settings.py:270) when it represents an explicit, non-default configuration (for example a non-`openai` provider, or any `API_KEY` / `API_BASE_URL`, or explicit `NCA_LLM_*` environment overrides).
+- Otherwise (including the pure default `openai` / `gpt-4` configuration with no API key or base URL) calls the shared local-LLM loader [`python.function load_local_llm_config()`](src/neuroca/integration/config/local_llm_loader.py:93), which:
+  - Prefers `config/local-llm.yaml` (user-local),
+  - Falls back to `config/local-llm.example.yaml`,
+  - Finally falls back to [`python.function build_inline_local_ollama_default()`](src/neuroca/integration/config/local_llm_loader.py:66) to target a local Ollama daemon.
+
 2a) CLI usage (Typer)
 
 If the Neuroca CLI entrypoint is available, you can use the llm commands directly. Otherwise, use the Python module fallback.

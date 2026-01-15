@@ -5,4 +5,13 @@ This package enhances Large Language Models with cognitive capabilities through
 a three-tiered memory system, health dynamics, and adaptive neurological processes.
 """
 
-__version__ = "0.1.0" 
+__version__ = "0.1.0"
+
+from .architecture import NeuroCognitiveArchitecture, ProcessOptions, ProcessResult
+
+__all__ = [
+    "__version__",
+    "NeuroCognitiveArchitecture",
+    "ProcessOptions",
+    "ProcessResult",
+]

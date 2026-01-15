@@ -11,4 +11,13 @@ This document covers advanced usage scenarios and techniques for the NeuroCognit
 *   [getting-started.md](./getting-started.md): The introductory guide to NCA.
 *   [integration.md](./integration.md): Describes integration with LLMs and other systems.
 
+## Starting point: NeuroCognitiveArchitecture facade
+
+Most advanced usage patterns build on the high-level `NeuroCognitiveArchitecture` facade and its `process` helpers, which compose memory, LLM, and optional health/goals using configuration from your environment and YAML files.
+
+For details, see:
+
+- The NCA facade architecture guide: `../architecture/NEUROCA_NCA_FACADE.md`
+- The integration guide and examples: `./integration.md`
+
 *(Further content to be added)*

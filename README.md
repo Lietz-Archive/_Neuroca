@@ -184,6 +184,8 @@ poetry install --with dev,test
 poetry shell
 ```
 
+This installs the base package plus the `dev` and `test` extras, including CLI dependencies such as `typer` that are required by CLI-focused tests.
+
 #### Using Pip (Alternative for Development)
 
 ```bash
@@ -198,6 +200,8 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 # Install dependencies with extras for tooling and tests
 pip install -e ".[dev,test]"
 ```
+
+As with the Poetry workflow, this command installs the editable package with its `dev` and `test` extras so that tools and CLI dependencies like `typer` are available when running the test suite.
 
 ### Using Docker
 

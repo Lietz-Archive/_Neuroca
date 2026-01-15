@@ -65,7 +65,8 @@ def register_routes(app: FastAPI) -> None:
     _include("admin", "neuroca.api.routes.admin")
     _include("auth", "neuroca.api.routes.auth")
 
-    # LLM router can also be included from here if desired
+    # Chat and LLM routers can also be included from here if desired
+    _include("chat", "neuroca.api.routes.chat")
     _include("llm", "neuroca.api.routes.llm")
 
     logger.info("Route registration completed (lazy, best-effort).")

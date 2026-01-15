@@ -113,33 +113,35 @@ All API responses follow a standard format:
 
 ## SDK Integration
 
-For Python applications, the NCA SDK provides a more direct integration experience.
+For Python applications, the recommended entrypoint is the high-level `NeuroCognitiveArchitecture` facade, which wires memory and the LLM using your existing configuration.
 
 ### Installation
 
 ```bash
-pip install neuroca-sdk
+pip install neuroca
 ```
 
-### Basic Usage
+### Basic Usage with the NCA facade
 
 ```python
-from neuroca import NeuroCognitiveArchitecture
+import asyncio
 
-# Initialize the NCA with your API key
-nca = NeuroCognitiveArchitecture(api_key="your_api_key")
+from neuroca.architecture import NeuroCognitiveArchitecture
 
-# Process input through the cognitive pipeline
-response = nca.process("Your input text here")
+async def main() -> None:
+    """Process a single turn using the NCA facade and persistent memory."""
+    nca = NeuroCognitiveArchitecture.from_env()
+    result = await nca.process_with_memory(
+        "Your input text here",
+        session_id="user-123",
+    )
+    print(result.text)
 
-# Access different memory tiers
-working_memory = nca.memory.working.get()
-episodic_memory = nca.memory.episodic.retrieve("query")
-semantic_memory = nca.memory.semantic.query("concept")
-
-# Monitor health
-health_status = nca.health.status()
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
+
+For a deeper architectural overview of the facade and its `process` variants, see `docs/architecture/NEUROCA_NCA_FACADE.md`.
 
 ## Memory System Integration
 
@@ -390,34 +392,34 @@ llm_test = nca.diagnostics.test_component("llm")
 
 ## Examples
 
-### Conversational Agent Integration
+### Conversational Agent Integration (via NCA facade)
 
 ```python
-from neuroca import NeuroCognitiveArchitecture
+import asyncio
 
-nca = NeuroCognitiveArchitecture(api_key="your_api_key")
+from neuroca.architecture import NeuroCognitiveArchitecture
 
-def handle_user_message(user_id, message):
-    # Store user message in episodic memory
-    nca.memory.episodic.store(
-        content=message,
-        metadata={"user_id": user_id, "type": "incoming"}
+# Construct a single NCA facade instance for your application
+nca = NeuroCognitiveArchitecture.from_env()
+
+async def handle_user_message(user_id: str, message: str) -> str:
+    """Process a user message with session-scoped memory using the NCA facade."""
+    result = await nca.process_with_memory(
+        message,
+        session_id=user_id,
     )
-    
-    # Process through cognitive pipeline
-    response = nca.process(
-        input=message,
-        context={"user_id": user_id}
-    )
-    
-    # Store system response in episodic memory
-    nca.memory.episodic.store(
-        content=response.text,
-        metadata={"user_id": user_id, "type": "outgoing"}
-    )
-    
-    return response.text
+    return result.text
+
+# Example of driving the handler from an async context
+async def demo() -> None:
+    reply = await handle_user_message("user-123", "Remember that my favorite metric is CEG")
+    print(reply)
+
+if __name__ == "__main__":
+    asyncio.run(demo())
 ```
+
+The facade handles both LLM calls and memory storage for user and assistant turns, so most applications do not need to interact with low-level memory APIs directly.
 
 ### Knowledge Management System
 

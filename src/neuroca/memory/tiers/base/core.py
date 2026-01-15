@@ -536,8 +536,13 @@ class BaseMemoryTier(MemoryTierInterface, abc.ABC):
             # Note: total_count might be inaccurate if backend applied limit/offset
             total_count = len(memory_items) # Placeholder, ideally get from backend if possible
             
-            # Reconstruct MemorySearchOptions if needed, or pass None/defaults
-            search_options = MemorySearchOptions(query=query, filters=filters, limit=limit, offset=offset)
+            # Reconstruct MemorySearchOptions to describe this search
+            search_options = MemorySearchOptions(
+                query=query,
+                metadata_filters=filters or {},
+                limit=limit,
+                offset=offset if offset is not None else 0,
+            )
 
             # Create MemorySearchResult objects with proper structure
             search_results = []
